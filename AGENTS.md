@@ -3,12 +3,12 @@
 This document orients any agentic contributor who touches this repo. It captures how to build, run, and extend the diarizing CLI while preserving the project’s conventions. There are currently **no Cursor/Copilot rule files** in the tree, so the guidance below is the canonical source.
 
 ## 1. PROJECT SNAPSHOT
-- **Purpose:** `butts` is a Python CLI that chunks `.webm` (and similar) audio/video, calls OpenAI’s `gpt-4o-transcribe-diarize`, and emits diarized transcripts (JSON and/or TXT).
+- **Purpose:** `butts` is a Python CLI that preprocesses large/video inputs into compact audio, chunks upload-sized or overlong audio/video as needed, caches completed chunk transcriptions, calls OpenAI’s `gpt-4o-transcribe-diarize`, and emits diarized transcripts (JSON and/or TXT).
 - **Structure:**
   - `src/butts_cli/cli.py` – the entire CLI implementation.
   - `pyproject.toml` – Hatch/uv metadata; script entry point `butts_cli.cli:main`.
   - `spec.md` – feature specification + known limitations (25 MB upload limit, diarization quality caveats).
-  - `plan.md` – implementation checklist (items 1‑8 done; step 9 remains for future tests).
+  - `plan.md` – implementation checklist (items 1‑8 and phases 10‑14 done; step 9 remains for future tests).
   - `samples/` and `transcripts/` – ad hoc artifacts (gitignored outputs belong under `transcripts/`).
 
 ## 2. ENVIRONMENT & DEPENDENCIES
@@ -22,7 +22,7 @@ This document orients any agentic contributor who touches this repo. It captures
   uv pip install --python .venv/bin/python -e .
   ```
 - **Activation (if needed):** `source .venv/bin/activate`. Prefer `uv run …` for one-off commands.
-- **Core runtime deps:** `requests>=2.32.3`, plus **system-level ffmpeg/ffprobe** for chunking.
+- **Core runtime deps:** `requests>=2.32.3`, plus **system-level ffmpeg/ffprobe** for audio preprocessing and chunking.
 - **Secrets:** `OPENAI_API_KEY` **must** be present in the environment; no other secrets are stored locally.
 
 ## 3. BUILD / LINT / TEST COMMANDS
@@ -60,11 +60,21 @@ This document orients any agentic contributor who touches this repo. It captures
 ```bash
 uv run butts path/to/file.webm --out transcripts --format json+txt --overwrite --verbose
 ```
-- **Large (>25 MB) files:** leave `--chunking auto` (the default). The tool chunks to ≈24 MB segments with 1.5 s overlaps before calling OpenAI.
+- **Large/video files:** leave `--preprocess-audio auto` and `--chunking auto` (the defaults). The tool first extracts compact mono Opus audio for video inputs or files over `--max-chunk-mb`, then chunks by both upload size (`--max-chunk-mb`, default 24) and duration (`--max-chunk-seconds`, default 1200) with 1.5 s overlaps before calling OpenAI. Completed chunks are cached under `transcripts/.butts-cache/` and reused on rerun unless `--overwrite` is set.
+- **Legacy original-media uploads:** use `--preprocess-audio never` only when you need to chunk/upload the original media stream instead of extracted audio.
 - **Speaker naming:** provide a JSON map and apply it immediately:
 ```bash
 uv run butts recording.webm --speaker-map speaker_map.json --apply-speaker-map
 ```
+- **Remap existing transcripts:** repair speaker names without another OpenAI request:
+```bash
+uv run butts transcripts/recording.json --remap-only --speaker-map speaker_map.json --out transcripts/remapped --format json+txt --overwrite
+```
+- **Inspect speaker labels:** summarize chunk-local labels and snippets before building a speaker map:
+```bash
+uv run butts transcripts/recording.json --inspect-speakers
+```
+- **Large-file presets:** use `--large-file-strategy quality|fast|legacy` for default quality behavior, shorter 600-second request chunks, or original-media preprocessing behavior. Explicit `--preprocess-audio`, `--chunking`, and `--max-chunk-seconds` flags override the preset.
 - **Manual regression clip:** `samples/manual-test.webm` + its output in `transcripts/manual-test.json` demonstrates expected diarized JSON.
 
 ## 5. CODE STYLE & DESIGN GUIDELINES
@@ -91,18 +101,22 @@ uv run butts recording.webm --speaker-map speaker_map.json --apply-speaker-map
 ### Logging
 - All human-facing progress logs should go through `_log(verbose, message)`; never use bare `print` outside that helper.
 - Include file names/chunk indices in verbose logs for traceability, as demonstrated in `_transcribe_chunk` and `_chunk_file`.
+- Keep progress logs flushed so long OpenAI requests do not look stalled. Use `_emit` for intentional command output such as `--inspect-speakers`.
 
 ### Networking & retries
 - One HTTP client (`requests.post`) lives inside `_transcribe_chunk`. If you add more calls, reuse the same pattern: `max_attempts`, exponential backoff, retry on {429, 500, 502, 503, 504}.
 - Never store API responses raw; parse JSON immediately and validate structure (see `_parse_segments`).
+- Chunk caches must store normalized segments plus invalidation metadata only, never raw API response bodies. Keep cache metadata in sync with source fingerprint, model, preprocessing settings, chunk settings, and chunk metadata.
 
 ### Naming conventions
 - Functions: `snake_case`; classes/dataclasses: `PascalCase`; constants: `UPPER_SNAKE`.
 - Stick to descriptive helper names (`_prepare_chunks`, `_apply_speaker_map_to_segments`) and keep file-private functions prefixed with `_`.
+- Speaker maps support three layers: `global`, `chunks`, and `windows`. Time-window mappings override chunk mappings, and chunk mappings override global mappings. Preserve `raw_speaker` and `chunk_index` in JSON whenever speaker labels are applied.
 
 ### External tools & side effects
 - Assume ffmpeg/ffprobe are available on `$PATH`. When adding tooling, enforce presence with friendly errors similar to `_run_subprocess`.
-- Temporary files go under `tempfile.mkdtemp(prefix="butts_chunks_")` and must be cleaned in `finally` blocks (see `ChunkPlan.cleanup`).
+- Temporary files go under `tempfile.mkdtemp(prefix="butts_audio_")` for preprocessed audio or `tempfile.mkdtemp(prefix="butts_chunks_")` for chunk-only runs and must be cleaned in `finally` blocks (see `ChunkPlan.cleanup`).
+- Chunk caches go under `transcripts/.butts-cache/<source-hash>/chunk-000.json`, are gitignored, and should be written immediately after each successful chunk transcription.
 
 ## 6. CONTRIBUTION WORKFLOW
 - Prefer `uv` over `pip`/`pipx` (repo owners requested this). When documenting steps or scripts, use `uv` commands.
@@ -111,7 +125,11 @@ uv run butts recording.webm --speaker-map speaker_map.json --apply-speaker-map
 - Do **not** commit secrets or large media; `.webm` fixtures should remain lightweight.
 
 ## 7. KNOWN LIMITATIONS & MANUAL CHECKS
-- **25 MB API upload limit:** handled by chunking, but (a) a single chunk can still exceed the limit if you override `--max-chunk-mb`, and (b) ffmpeg must exist locally.
+- **25 MB API upload limit:** handled by audio preprocessing plus size-aware chunking, but very low `--max-chunk-mb` values may be impossible for high-bitrate media.
+- **Model duration limit:** handled by `--max-chunk-seconds` when `--chunking auto` is enabled; `--chunking none` intentionally bypasses local chunk planning.
+- **Chunk cache:** cache entries are reused only when invalidation metadata matches; `--overwrite` bypasses and refreshes cache entries.
+- **Speaker reconciliation:** global speaker maps work for stable labels; per-chunk and time-window maps are available when diarization labels change across chunks or within a transcript. `--remap-only` can repair existing JSON outputs without re-transcribing.
+- **Diagnostics:** `--inspect-speakers` reads existing JSON outputs without requiring `OPENAI_API_KEY` and summarizes labels by `chunk_index`. Verbose transcription runs report chunk elapsed time, cache/API counts, estimated cost, and total elapsed time.
 - **Audio quality impacts diarization:** noisy/overlapping speech can produce inaccurate speaker labels. Document any audio-cleanup steps in PR descriptions.
 - **No automated test suite yet:** after meaningful changes, run:
   ```bash
@@ -122,7 +140,7 @@ uv run butts recording.webm --speaker-map speaker_map.json --apply-speaker-map
 
 ## 8. EXTENDING THE TOOLING
 - If you add new outputs (SRT/VTT, etc.), mirror existing helpers: parse once, format in dedicated functions, respect `--format` semantics.
-- Future tests should target chunk merging, speaker-map application, and CLI flag validation. Keep them fast (no real network); leverage patching like current manual verifications.
+- Future tests should target chunk merging, rich speaker-map application, remap-only behavior, speaker inspection, strategy preset behavior, and CLI flag validation. Keep them fast (no real network); leverage patching like current manual verifications.
 - Any new dependencies must be added to `pyproject.toml` and installed via `uv pip install --python .venv/bin/python <dep>` to keep lockstep.
 
 Stay within these guidelines and every agentic contributor will have a consistent, low-friction experience. Happy hacking!
