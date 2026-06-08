@@ -13,7 +13,7 @@ venv/
 .ruff_cache/
 
 # Project outputs
-transcripts/.butts-cache/
+transcripts/**/.butts-cache/
 *.webm
 *.mp4
 .env*
