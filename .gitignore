@@ -12,8 +12,12 @@ venv/
 # Tool caches
 .ruff_cache/
 
+# Private local source material
+/transcripts/
+/plan.md
+/spec.md
+
 # Project outputs
-transcripts/**/.butts-cache/
 *.webm
 *.mp4
 .env*
