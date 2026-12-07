@@ -37,8 +37,7 @@ def run_subprocess(cmd: Sequence[str], input_path: Path) -> subprocess.Completed
         ) from exc
     except subprocess.CalledProcessError as exc:
         raise failure(
-            f"Could not process media for {input_path} with {cmd[0]} "
-            f"(exit code {exc.returncode}).",
+            f"Could not process media for {input_path} with {cmd[0]} (exit code {exc.returncode}).",
             "Verify the input file is readable and valid media, then retry.",
         ) from exc
 

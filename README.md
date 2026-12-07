@@ -156,6 +156,7 @@ uv run bustt-axi transcripts/meeting.json \
 uv sync
 uv run ruff check src tests scripts
 python3 scripts/check_file_size.py
+uv run python scripts/generate_skill.py --check
 uv run pytest
 uv build
 ```
@@ -174,7 +175,7 @@ uv build
 - `src/butts_cli/output.py` – TOON output boundary, secret redaction, stderr logging.
 - `src/butts_cli/models.py` – Dataclasses, constants, and `CliError`/`ExitCode`.
 - `scripts/check_file_size.py` – Source line-count guard (warn > 500, error >= 1000).
-- `scripts/generate_skill.py` – Generates the committed agent skill from the CLI help output.
+- `scripts/generate_skill.py` – Generates and checks the committed agent skill against the home view help.
 - `tests/` – Offline pytest suite.
 
 ## License

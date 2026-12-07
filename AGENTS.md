@@ -5,9 +5,10 @@ This document orients any agentic contributor who touches this repo. It captures
 ## 1. PROJECT SNAPSHOT
 - **Purpose:** `bustt-axi` is an AXI-compliant Python CLI that preprocesses large/video inputs into compact audio, chunks upload-sized or overlong audio/video as needed, caches completed chunk transcriptions, calls OpenAI’s `gpt-4o-transcribe-diarize` or a configurable local OpenAI-compatible STT endpoint, and emits transcripts (JSON and/or TXT) with TOON summaries on stdout.
 - **Structure:**
-  - `src/butts_cli/` – modular CLI implementation (`cli.py`, `axi.py`, `backend.py`, `cache.py`, `config.py`, `media.py`, `models.py`, `output.py`, `pipeline.py`, `speakers.py`, `transcript.py`).
+  - `src/butts_cli/` – modular CLI implementation (`cli.py`, `axi.py`, `hooks.py`, `backend.py`, `cache.py`, `config.py`, `media.py`, `models.py`, `output.py`, `pipeline.py`, `speakers.py`, `transcript.py`).
   - `pyproject.toml` – Hatch/uv metadata; script entry point `butts_cli.cli:main`.
   - `scripts/check_file_size.py` – per-file LOC guard (warn > 500, error >= 1000).
+  - `scripts/generate_skill.py` – regenerates and checks `.agents/skills/bustt-axi/SKILL.md` from the home view help.
   - `tests/` – offline pytest suite.
   - `transcripts/` – ad hoc, gitignored output artifacts.
 
@@ -121,7 +122,7 @@ uv run bustt-axi transcripts/recording.json --inspect-speakers
 - **Speaker reconciliation:** global speaker maps work for stable labels; per-chunk and time-window maps are available when diarization labels change across chunks or within a transcript. `--remap-only` can repair existing JSON outputs without re-transcribing.
 - **Diagnostics:** `--inspect-speakers` reads existing JSON outputs without requiring `OPENAI_API_KEY` and summarizes labels by `chunk_index`. Verbose transcription runs report chunk elapsed time, cache/API counts, estimated cost, and total elapsed time.
 - **Audio quality impacts diarization:** noisy/overlapping speech can produce inaccurate speaker labels. Document any audio-cleanup steps in PR descriptions.
-- **Automated test suite:** run `uv run pytest`, `uv run ruff check src tests scripts`, and `python3 scripts/check_file_size.py` after meaningful changes.
+- **Automated checks:** run `uv run pytest`, `uv run ruff check src tests scripts`, `python3 scripts/check_file_size.py`, and `uv run python scripts/generate_skill.py --check` after meaningful changes.
 - **API cost awareness:** `OPENAI_RATE_PER_MINUTE_USD` estimates OpenAI price at $0.006/min (local/non-OpenAI endpoints default to $0.00/min); update this constant if OpenAI pricing changes.
 
 ## 8. EXTENDING THE TOOLING

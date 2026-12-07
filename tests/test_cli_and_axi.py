@@ -363,13 +363,7 @@ def test_txt_only_remap_summary_includes_next_step(
 ) -> None:
     transcript = tmp_path / "call.json"
     transcript.write_text(
-        json.dumps(
-            {
-                "segments": [
-                    {"speaker": "A", "start": 0.0, "end": 1.0, "text": "Hello"}
-                ]
-            }
-        ),
+        json.dumps({"segments": [{"speaker": "A", "start": 0.0, "end": 1.0, "text": "Hello"}]}),
         encoding="utf-8",
     )
     speaker_map = tmp_path / "map.json"
@@ -459,6 +453,31 @@ def test_home_lists_all_formats_with_full(
     assert len(full["transcripts"]) == 6
     assert full["transcripts"][0]["format"] == "txt"
     assert all("--full" not in line for line in full["help"])
+
+
+def test_home_bin_runs_when_cli_is_invoked_as_a_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    module_path = tmp_path / "src" / "butts_cli" / "cli.py"
+    module_path.parent.mkdir(parents=True)
+    module_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [str(module_path)])
+
+    code, out, _ = _run_cli([], capsys)
+    assert code == 0
+    bin_command = toon_format.decode(out)["bin"]
+    assert str(module_path) not in bin_command
+
+    env = {
+        key: value for key, value in os.environ.items() if not key.startswith(("BUTTS_", "OPENAI_"))
+    }
+    env["HOME"] = str(tmp_path)
+    result = subprocess.run(
+        bin_command, shell=True, cwd=tmp_path, capture_output=True, text=True, env=env
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("bin:")
 
 
 def test_command_flags_are_scoped(capsys: pytest.CaptureFixture[str]) -> None:

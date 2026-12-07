@@ -33,9 +33,11 @@ TRANSCRIBE_FIELDS = (*REMAP_FIELDS, "duration_seconds", "chunks")
 
 
 def executable_path() -> str:
-    """Return the current executable path with the home directory collapsed to ~."""
+    """Return a runnable command for this CLI with the home directory collapsed to ~."""
 
     path = os.path.abspath(sys.argv[0])
+    if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+        return f"{shlex.quote(sys.executable)} -m butts_cli.cli"
     home = os.path.expanduser("~").rstrip(os.sep)
     if home:
         if path == home:

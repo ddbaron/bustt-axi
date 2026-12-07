@@ -84,9 +84,7 @@ def test_hook_command_falls_back_to_a_runnable_module(
     assert command.startswith(f"{shlex.quote(sys.executable)} -m butts_cli.cli")
 
     env = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith(("BUTTS_", "OPENAI_"))
+        key: value for key, value in os.environ.items() if not key.startswith(("BUTTS_", "OPENAI_"))
     }
     env["HOME"] = str(tmp_path)
     result = subprocess.run(
