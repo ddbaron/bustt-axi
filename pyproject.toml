@@ -1,18 +1,21 @@
 [build-system]
-requires = ["hatchling>=1.24"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "butts"
 version = "0.1.0"
-description = "CLI for diarized English transcripts from .webm files"
-readme = "spec.md"
+description = "Agent-friendly CLI for diarized and local audio/video transcription"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [
-  { name = "Butts Maintainer" }
+  { name = "Derek Baron" }
 ]
 dependencies = [
   "requests>=2.32.3",
+  "toon-format>=1.2,<2",
 ]
 
 [project.scripts]
@@ -25,11 +28,23 @@ packages = ["src/butts_cli"]
 include = [
   "src/butts_cli",
   "pyproject.toml",
-  "spec.md",
-  "plan.md",
+  "README.md",
+  "LICENSE",
 ]
 
 [dependency-groups]
 dev = [
-    "ruff>=0.15.16",
+  "pytest>=8",
+  "ruff>=0.15",
 ]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
