@@ -57,9 +57,9 @@ def merge_chunk_segments(chunks: Sequence[ChunkTranscript]) -> list[Segment]:
             continue
 
         prev = merged[-1]
-        texts_match = prev.speaker == segment.speaker and normalize_text(
-            prev.text
-        ) == normalize_text(segment.text)
+        prev_text = normalize_text(prev.text)
+        segment_text = normalize_text(segment.text)
+        texts_match = prev.speaker == segment.speaker and prev_text == segment_text
 
         if segment.start <= prev.end + SEGMENT_OVERLAP_TOLERANCE and texts_match:
             prev.end = max(prev.end, segment.end)
@@ -67,15 +67,17 @@ def merge_chunk_segments(chunks: Sequence[ChunkTranscript]) -> list[Segment]:
 
         if segment.start < prev.end:
             if segment.end <= prev.end:
-                continue
-            segment = Segment(
-                speaker=segment.speaker,
-                start=prev.end,
-                end=segment.end,
-                text=segment.text,
-                raw_speaker=segment.raw_speaker,
-                chunk_index=segment.chunk_index,
-            )
+                if prev.speaker == segment.speaker and segment_text in prev_text:
+                    continue
+            else:
+                segment = Segment(
+                    speaker=segment.speaker,
+                    start=prev.end,
+                    end=segment.end,
+                    text=segment.text,
+                    raw_speaker=segment.raw_speaker,
+                    chunk_index=segment.chunk_index,
+                )
 
         merged.append(segment)
 

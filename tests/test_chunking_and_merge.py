@@ -115,7 +115,7 @@ def test_merge_chunk_segments_deduplicates_and_clamps_overlap(tmp_path: Path) ->
     assert detect_language([t0, t1]) == "en"
 
 
-def test_merge_chunk_segments_drops_fully_covered_segment(tmp_path: Path) -> None:
+def test_merge_chunk_segments_drops_redundant_covered_segment(tmp_path: Path) -> None:
     c0 = ChunkInfo(path=tmp_path / "c0.webm", start=0.0, end=88.5)
     c1 = ChunkInfo(path=tmp_path / "c1.webm", start=85.5, end=100.0)
     t0 = ChunkTranscript(
@@ -135,6 +135,62 @@ def test_merge_chunk_segments_drops_fully_covered_segment(tmp_path: Path) -> Non
     assert all(segment.start <= segment.end for segment in merged)
     assert merged[1].start == pytest.approx(86.9)
     assert merged[1].end == pytest.approx(88.5)
+
+
+def test_merge_chunk_segments_keeps_covered_different_speaker_segment(
+    tmp_path: Path,
+) -> None:
+    c0 = ChunkInfo(path=tmp_path / "c0.webm", start=0.0, end=30.0)
+    c1 = ChunkInfo(path=tmp_path / "c1.webm", start=28.5, end=40.0)
+    t0 = ChunkTranscript(
+        chunk=c0,
+        segments=[
+            Segment(
+                speaker="A",
+                start=25.0,
+                end=30.0,
+                text="and then I told him about the project",
+            )
+        ],
+    )
+    t1 = ChunkTranscript(
+        chunk=c1,
+        segments=[Segment(speaker="B", start=0.1, end=1.4, text="wait")],
+    )
+
+    merged = merge_chunk_segments([t0, t1])
+    assert [segment.speaker for segment in merged] == ["A", "B"]
+    assert merged[1].text == "wait"
+    assert merged[1].start == pytest.approx(28.6)
+    assert merged[1].end == pytest.approx(29.9)
+    assert all(segment.start <= segment.end for segment in merged)
+
+
+def test_merge_chunk_segments_keeps_covered_non_redundant_text(tmp_path: Path) -> None:
+    c0 = ChunkInfo(path=tmp_path / "c0.webm", start=0.0, end=30.0)
+    c1 = ChunkInfo(path=tmp_path / "c1.webm", start=28.5, end=40.0)
+    t0 = ChunkTranscript(
+        chunk=c0,
+        segments=[
+            Segment(
+                speaker="A",
+                start=25.0,
+                end=30.0,
+                text="and then I told him about the project",
+            )
+        ],
+    )
+    t1 = ChunkTranscript(
+        chunk=c1,
+        segments=[Segment(speaker="A", start=0.1, end=1.4, text="wait")],
+    )
+
+    merged = merge_chunk_segments([t0, t1])
+    assert [segment.text for segment in merged] == [
+        "and then I told him about the project",
+        "wait",
+    ]
+    assert all(segment.start <= segment.end for segment in merged)
 
 
 def test_chunk_cache_reuses_and_invalidates_on_backend_change(tmp_path: Path) -> None:
