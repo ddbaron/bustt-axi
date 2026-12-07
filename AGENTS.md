@@ -9,7 +9,7 @@ This document orients any agentic contributor who touches this repo. It captures
   - `pyproject.toml` – Hatch/uv metadata; script entry point `butts_cli.cli:main`.
   - `scripts/check_file_size.py` – per-file LOC guard (warn > 500, error >= 1000).
   - `tests/` – offline pytest suite.
-  - `samples/` and `transcripts/` – ad hoc artifacts (gitignored outputs belong under `transcripts/`).
+  - `transcripts/` – ad hoc, gitignored output artifacts.
 
 ## 2. ENVIRONMENT & DEPENDENCIES
 - **Python:** target 3.11+; repo pins `requires-python = ">=3.10"` but the maintained virtualenv uses 3.11 via `uv`.
@@ -23,7 +23,7 @@ This document orients any agentic contributor who touches this repo. It captures
   ```
 - **Activation (if needed):** `source .venv/bin/activate`. Prefer `uv run …` for one-off commands.
 - **Core runtime deps:** `requests>=2.32.3` and `toon-format>=1.2,<2`, plus **system-level ffmpeg/ffprobe** for audio preprocessing and chunking.
-- **Secrets:** `OPENAI_API_KEY` is required for the default OpenAI backend and optional for `--backend local` or custom non-OpenAI `--base-url`.
+- **Secrets:** `OPENAI_API_KEY` is required for the default OpenAI backend and is never sent to non-OpenAI endpoints. Local/custom endpoints accept an explicit `--api-key` or `BUTTS_API_KEY`; the local preset requires a `base_url` (flag, env, or config).
 
 ## 3. BUILD / LINT / TEST COMMANDS
 - **Build wheel/sdist (checks packaging):**
@@ -75,7 +75,6 @@ uv run butts transcripts/recording.json --remap-only --speaker-map speaker_map.j
 uv run butts transcripts/recording.json --inspect-speakers
 ```
 - **Large-file presets:** use `--large-file-strategy quality|fast|legacy` for default quality behavior, shorter 600-second request chunks, or original-media preprocessing behavior. Explicit `--preprocess-audio`, `--chunking`, and `--max-chunk-seconds` flags override the preset.
-- **Manual regression clip:** `samples/manual-test.webm` + its output in `transcripts/manual-test.json` demonstrates expected diarized JSON.
 
 ## 5. CODE STYLE & DESIGN GUIDELINES
 ### Imports & modules
@@ -94,7 +93,7 @@ uv run butts transcripts/recording.json --inspect-speakers
 
 ### CLI & error handling
 - Use `argparse` for any new CLI flags; convert file inputs to `Path` immediately.
-- Enforce option invariants in `_validate_flags` to fail fast with `CliError` (`ExitCode.USAGE`).
+- Enforce flag invariants in `_validate_flags` and config/limit invariants in `config.resolve_backend_config`; both fail fast with `CliError` (`ExitCode.USAGE`).
 - When interacting with the API or filesystem, raise `CliError` (`ExitCode.FAILURE`) with actionable, user-friendly text rendered as TOON on stdout.
 - Wrap subprocess calls through `run_subprocess` to centralize ffmpeg/ffprobe error reporting.
 
@@ -120,7 +119,7 @@ uv run butts transcripts/recording.json --inspect-speakers
 
 ## 6. CONTRIBUTION WORKFLOW
 - Prefer `uv` over `pip`/`pipx` (repo owners requested this). When documenting steps or scripts, use `uv` commands.
-- Record any new sample clips in `samples/` and keep outputs in `transcripts/` (already gitignored).
+- Keep generated outputs under `transcripts/` (already gitignored).
 - Do **not** commit secrets or large media; `.webm` fixtures should remain lightweight.
 
 ## 7. KNOWN LIMITATIONS & MANUAL CHECKS

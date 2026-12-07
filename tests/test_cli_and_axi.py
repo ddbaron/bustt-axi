@@ -14,6 +14,8 @@ from butts_cli import __version__
 from butts_cli.cli import main
 from butts_cli.models import ChunkInfo, ChunkPlan
 
+LOCAL_URL = "http://localhost:8080/v1"
+
 
 def _run_cli(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
     code = main(argv)
@@ -82,7 +84,9 @@ def test_home_view_and_help_emit_valid_toon(
 
 
 def test_doctor_and_unknown_flag_errors(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out, err = _run_cli(["doctor", "--backend", "local"], capsys)
+    code, out, err = _run_cli(
+        ["doctor", "--backend", "local", "--base-url", LOCAL_URL], capsys
+    )
     assert code == 0
     assert err == ""
     doc = toon_format.decode(out)
@@ -101,6 +105,15 @@ def test_doctor_and_unknown_flag_errors(capsys: pytest.CaptureFixture[str]) -> N
     assert code_limits == 2
     limits_doc = toon_format.decode(out_limits)
     assert "max-chunk-seconds" in str(limits_doc["error"])
+
+
+def test_local_backend_requires_base_url(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, err = _run_cli(["--backend", "local", "memo.webm"], capsys)
+    assert code == 2
+    assert err == ""
+    error_doc = toon_format.decode(out)
+    assert "base URL" in str(error_doc["error"])
+    assert "--base-url" in str(error_doc["help"])
 
 
 def test_base_url_credentials_never_reach_stdout(capsys: pytest.CaptureFixture[str]) -> None:
@@ -164,8 +177,9 @@ def test_config_abbreviation_secret_redacted_from_stdout_errors(
 
 
 def test_end_to_end_local_stt_cli_run_and_verbose_on_stderr(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-ambient-openai-key")
     media = tmp_path / "memo.webm"
     media.write_bytes(b"fake-audio")
     out_dir = tmp_path / "out"
@@ -182,13 +196,15 @@ def test_end_to_end_local_stt_cli_run_and_verbose_on_stderr(
 
     with (
         patch("butts_cli.pipeline.prepare_chunks", return_value=plan),
-        patch("butts_cli.backend.requests.post", return_value=mock_resp),
+        patch("butts_cli.backend.requests.post", return_value=mock_resp) as mock_post,
     ):
         code, out, err = _run_cli(
             [
                 str(media),
                 "--backend",
                 "local",
+                "--base-url",
+                LOCAL_URL,
                 "--out",
                 str(out_dir),
                 "--format",
@@ -199,6 +215,7 @@ def test_end_to_end_local_stt_cli_run_and_verbose_on_stderr(
         )
 
     assert code == 0
+    assert mock_post.call_args.kwargs["headers"] == {}
     assert "[butts]" in err  # verbose logs stay on stderr
     summary = toon_format.decode(out)
     assert summary["status"] == "ok"

@@ -13,7 +13,6 @@ from .models import (
     DEFAULT_MAX_CHUNK_MB,
     DEFAULT_MAX_CHUNK_SECONDS,
     DEFAULT_TRANSCRIPTION_MODEL,
-    LOCAL_DEFAULT_BASE_URL,
     LOCAL_DEFAULT_MAX_CHUNK_MB,
     LOCAL_DEFAULT_MAX_CHUNK_SECONDS,
     LOCAL_DEFAULT_MODEL,
@@ -58,11 +57,11 @@ def _recent_transcripts(cwd: Path, limit: int = 5) -> tuple[int, list[dict[str, 
 def _credential_summary(backend: BackendConfig) -> str:
     if not backend.require_api_key:
         if backend.api_key:
-            return "API key configured (optional for this backend)."
-        return "No API key required for this backend."
+            return "API key explicitly configured for this non-OpenAI endpoint."
+        return "No API key required for this non-OpenAI endpoint (OPENAI_API_KEY is not sent)."
     if backend.api_key:
-        return "OPENAI_API_KEY is available locally."
-    return "OPENAI_API_KEY is missing; export OPENAI_API_KEY=... or use --backend local."
+        return "API key available for the OpenAI endpoint."
+    return "API key missing; export OPENAI_API_KEY=..., pass --api-key, or use --backend local."
 
 
 def home_document(backend: BackendConfig, cwd: Path | None = None) -> dict[str, object]:
@@ -95,7 +94,10 @@ def home_document(backend: BackendConfig, cwd: Path | None = None) -> dict[str, 
             f"{PROG} <file.webm> --out transcripts --format json+txt "
             "-- transcribe with default backend"
         ),
-        f"{PROG} <file.webm> --backend local --out transcripts -- transcribe with local STT",
+        (
+            f"{PROG} <file.webm> --backend local --base-url http://localhost:8080/v1 "
+            "--out transcripts -- transcribe with local STT"
+        ),
         f"{PROG} <transcript.json> --inspect-speakers -- inspect speaker labels by chunk",
         f"{PROG} doctor -- check backend, credentials, and ffmpeg availability",
         f"{PROG} --help -- show all flags, defaults, and config options",
@@ -129,7 +131,7 @@ def help_document() -> dict[str, object]:
             "--backend {openai,local}: backend preset (default: openai)",
             (
                 "--base-url URL: OpenAI-compatible API base URL "
-                f"(local default: {LOCAL_DEFAULT_BASE_URL})"
+                "(required with --backend local; e.g. http://localhost:8080/v1)"
             ),
             (
                 f"--model MODEL: transcription model (openai: {DEFAULT_TRANSCRIPTION_MODEL}; "
@@ -160,7 +162,8 @@ def help_document() -> dict[str, object]:
             "-h, --help: show this help",
         ],
         "environment": [
-            "OPENAI_API_KEY / BUTTS_API_KEY: API key (required for OpenAI, optional for local)",
+            "OPENAI_API_KEY: key for OpenAI endpoints only (never sent to non-OpenAI URLs)",
+            "BUTTS_API_KEY: explicit key for the configured endpoint (OpenAI or local)",
             "BUTTS_BACKEND: default backend preset (openai or local)",
             "BUTTS_BASE_URL / OPENAI_API_BASE: API base URL override",
             "BUTTS_MODEL: model override",
@@ -169,9 +172,12 @@ def help_document() -> dict[str, object]:
         ],
         "examples": [
             f"{PROG} meeting.webm --out transcripts --format json+txt",
-            f"{PROG} memo.mp4 --backend local --out transcripts",
             (
-                f"{PROG} memo.mp4 --base-url {LOCAL_DEFAULT_BASE_URL} "
+                f"{PROG} memo.mp4 --backend local --base-url http://localhost:8080/v1 "
+                "--out transcripts"
+            ),
+            (
+                f"{PROG} memo.mp4 --base-url http://localhost:8080/v1 "
                 f"--model {LOCAL_DEFAULT_MODEL} --no-diarize"
             ),
             f"{PROG} transcripts/meeting.json --inspect-speakers",
@@ -194,7 +200,7 @@ def doctor_help_document() -> dict[str, object]:
         ),
         "examples": [
             f"{PROG} doctor",
-            f"{PROG} doctor --backend local",
+            f"{PROG} doctor --backend local --base-url http://localhost:8080/v1",
         ],
     }
 

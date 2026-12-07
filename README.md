@@ -15,7 +15,7 @@
 - Python 3.10+ (3.11+ recommended via `uv`).
 - `uv` (https://github.com/astral-sh/uv) for environment management.
 - `ffmpeg`/`ffprobe` installed and on your `$PATH`.
-- `OPENAI_API_KEY` for the default OpenAI backend (not required for `--backend local` or custom non-OpenAI `--base-url`).
+- `OPENAI_API_KEY` for the default OpenAI backend (never sent to non-OpenAI endpoints; local endpoints need no key unless you pass one explicitly).
 
 ## Quick Start
 ```bash
@@ -33,23 +33,27 @@ OPENAI_API_KEY=sk-your-key \
 uv run butts path/to/video.mp4 --out transcripts --format json+txt --verbose
 
 # Transcribe with local OpenAI-compatible STT (no API key, $0 cost)
-uv run butts path/to/memo.mp4 --backend local --out transcripts --format json+txt
+uv run butts path/to/memo.mp4 --backend local --base-url http://localhost:8080/v1 \
+  --out transcripts --format json+txt
 ```
 
 ## Local Speech-to-Text Configuration
 `butts` supports self-hosted OpenAI-compatible `/v1/audio/transcriptions` endpoints via flags, environment variables, or `~/.config/butts/config.json` (precedence: flags > env > config > defaults).
 
-The `--backend local` preset targets the tailnet Parakeet service (`http://100.67.26.91:8080/v1`, model `tdt-0.6b-v3-f16`, no API key, `verbose_json` with single unlabelled speaker `SPEAKER_0`, chunk limits `15 MiB` / `90 s`, and `$0.00/min` pricing metadata):
+The `--backend local` preset selects a local OpenAI-compatible endpoint (model `tdt-0.6b-v3-f16`, no API key, `verbose_json` with single unlabelled speaker `SPEAKER_0`, chunk limits `15 MiB` / `90 s`, and `$0.00/min` pricing metadata). It requires a base URL via `--base-url`, `BUTTS_BASE_URL` (or `OPENAI_API_BASE`), or `base_url` in the config file:
 
 ```bash
-uv run butts recording.webm --backend local --out transcripts
+uv run butts recording.webm --backend local --base-url http://localhost:8080/v1 \
+  --out transcripts
 ```
+
+Ambient `OPENAI_API_KEY` is only sent to `api.openai.com`. For a secured local endpoint, pass an explicit key with `--api-key` or `BUTTS_API_KEY`, or configure `api_key` together with the non-OpenAI `backend` / `base_url` in the config file.
 
 For a custom endpoint or a future local speaker-labelling endpoint that supports `diarized_json`:
 
 ```bash
 uv run butts recording.webm \
-  --base-url http://100.67.26.91:8080/v1 \
+  --base-url http://localhost:8080/v1 \
   --model my-diarizer-model \
   --diarize
 ```
@@ -58,7 +62,7 @@ Optional `~/.config/butts/config.json` (or `--config <path>` / `BUTTS_CONFIG`):
 ```json
 {
   "backend": "local",
-  "base_url": "http://100.67.26.91:8080/v1",
+  "base_url": "http://localhost:8080/v1",
   "model": "tdt-0.6b-v3-f16",
   "diarize": false,
   "max_chunk_mb": 15,
@@ -66,7 +70,7 @@ Optional `~/.config/butts/config.json` (or `--config <path>` / `BUTTS_CONFIG`):
 }
 ```
 
-Environment overrides: `BUTTS_BACKEND`, `BUTTS_BASE_URL` (or `OPENAI_API_BASE`), `BUTTS_MODEL`, `BUTTS_API_KEY` (or `OPENAI_API_KEY`), `BUTTS_DIARIZE`, `BUTTS_MAX_CHUNK_MB`, `BUTTS_MAX_CHUNK_SECONDS`, `BUTTS_CONFIG`.
+Environment overrides: `BUTTS_BACKEND`, `BUTTS_BASE_URL` (or `OPENAI_API_BASE`), `BUTTS_MODEL`, `BUTTS_API_KEY` (explicit key for any endpoint), `OPENAI_API_KEY` (OpenAI endpoints only), `BUTTS_DIARIZE`, `BUTTS_MAX_CHUNK_MB`, `BUTTS_MAX_CHUNK_SECONDS`, `BUTTS_CONFIG`.
 
 ## Agent Discovery (Skill)
 `butts` is an on-demand transcription tool and does not install ambient session hooks. An installable Agent Skill is provided at `.agents/skills/butts/SKILL.md` for on-demand discovery in Claude Code, Codex, Pi, and agy.

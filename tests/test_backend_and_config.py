@@ -12,13 +12,14 @@ from butts_cli.backend import OpenAICompatibleBackend, parse_segments
 from butts_cli.config import resolve_backend_config
 from butts_cli.models import (
     DEFAULT_TRANSCRIPTION_MODEL,
-    LOCAL_DEFAULT_BASE_URL,
     LOCAL_DEFAULT_MODEL,
     UNLABELLED_SPEAKER,
     ChunkInfo,
     CliError,
     ExitCode,
 )
+
+LOCAL_URL = "http://localhost:8080/v1"
 
 
 def _mock_response(
@@ -42,10 +43,12 @@ def test_config_defaults_to_openai_and_supports_local_preset(tmp_path: Path) -> 
     assert openai_cfg.max_chunk_seconds == 1200.0
     assert openai_cfg.rate_per_minute_usd == 0.006
 
-    local_cfg = resolve_backend_config(backend="local", environ={}, home=tmp_path)
+    local_cfg = resolve_backend_config(
+        backend="local", base_url=LOCAL_URL, environ={}, home=tmp_path
+    )
     assert local_cfg.name == "local"
-    assert local_cfg.base_url == LOCAL_DEFAULT_BASE_URL
-    assert local_cfg.transcriptions_url == f"{LOCAL_DEFAULT_BASE_URL}/audio/transcriptions"
+    assert local_cfg.base_url == LOCAL_URL
+    assert local_cfg.transcriptions_url == f"{LOCAL_URL}/audio/transcriptions"
     assert local_cfg.model == LOCAL_DEFAULT_MODEL
     assert local_cfg.diarize is False
     assert local_cfg.require_api_key is False
@@ -54,13 +57,23 @@ def test_config_defaults_to_openai_and_supports_local_preset(tmp_path: Path) -> 
     assert local_cfg.rate_per_minute_usd == 0.0
 
 
+def test_local_backend_requires_base_url(tmp_path: Path) -> None:
+    with pytest.raises(CliError) as exc_info:
+        resolve_backend_config(backend="local", environ={}, home=tmp_path)
+    error = exc_info.value
+    assert error.exit_code == ExitCode.USAGE
+    assert "--base-url" in error.help_line
+    assert "BUTTS_BASE_URL" in error.help_line
+    assert "config.json" in error.help_line
+
+
 def test_config_precedence_flags_over_env_over_file(tmp_path: Path) -> None:
     cfg_file = tmp_path / "config.json"
     cfg_file.write_text(
         json.dumps(
             {
                 "backend": "local",
-                "base_url": "http://100.67.26.91:8080/v1",
+                "base_url": LOCAL_URL,
                 "model": "from-file",
                 "diarize": False,
                 "max_chunk_seconds": 80,
@@ -97,7 +110,14 @@ def test_local_stt_backend_sends_verbose_json_without_auth_and_labels_speaker_0(
     chunk_file.write_bytes(b"fake-opus")
     chunk = ChunkInfo(path=chunk_file, start=0.0, end=4.0)
 
-    cfg = resolve_backend_config(backend="local", environ={}, home=tmp_path)
+    cfg = resolve_backend_config(
+        backend="local",
+        base_url=LOCAL_URL,
+        environ={"OPENAI_API_KEY": "sk-ambient-openai-key"},
+        home=tmp_path,
+    )
+    assert cfg.api_key == ""
+    assert cfg.require_api_key is False
     backend = OpenAICompatibleBackend(cfg)
 
     parakeet_payload = {
@@ -131,7 +151,7 @@ def test_future_local_diarized_endpoint_plugs_in_without_cli_changes(tmp_path: P
     chunk = ChunkInfo(path=chunk_file, start=0.0, end=10.0)
 
     cfg = resolve_backend_config(
-        base_url="http://100.67.26.91:8080/v1",
+        base_url=LOCAL_URL,
         model="parakeet-diarize-v1",
         diarize=True,
         environ={},
@@ -168,7 +188,7 @@ def test_diarized_400_error_suggests_no_diarize_and_retries_503(tmp_path: Path) 
     chunk = ChunkInfo(path=chunk_file, start=0.0, end=5.0)
 
     cfg = resolve_backend_config(
-        base_url="http://100.67.26.91:8080/v1",
+        base_url=LOCAL_URL,
         model=LOCAL_DEFAULT_MODEL,
         diarize=True,
         environ={},
@@ -277,6 +297,66 @@ def test_base_url_credentials_are_rejected_without_echoing_them(tmp_path: Path) 
         assert error.exit_code == ExitCode.USAGE
         assert "credentials" in rendered
         assert "hunter2" not in rendered
+
+
+def test_explicit_key_is_sent_to_non_openai_endpoint(tmp_path: Path) -> None:
+    ambient = {"OPENAI_API_KEY": "sk-ambient-openai-key"}
+
+    flag_cfg = resolve_backend_config(
+        backend="local", base_url=LOCAL_URL, api_key="flag-key", environ=ambient, home=tmp_path
+    )
+    assert flag_cfg.api_key == "flag-key"
+
+    env_cfg = resolve_backend_config(
+        backend="local",
+        base_url=LOCAL_URL,
+        environ={**ambient, "BUTTS_API_KEY": "env-key"},
+        home=tmp_path,
+    )
+    assert env_cfg.api_key == "env-key"
+
+
+def test_config_api_key_used_only_for_configured_non_openai_endpoint(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "config.json"
+    cfg_file.write_text(
+        json.dumps({"backend": "local", "base_url": LOCAL_URL, "api_key": "cfg-local-key"}),
+        encoding="utf-8",
+    )
+    configured = resolve_backend_config(config_path=cfg_file, environ={})
+    assert configured.api_key == "cfg-local-key"
+
+    cfg_file.write_text(json.dumps({"api_key": "cfg-openai-key"}), encoding="utf-8")
+    overridden = resolve_backend_config(
+        backend="local", base_url=LOCAL_URL, config_path=cfg_file, environ={}
+    )
+    assert overridden.api_key == ""
+    generic_openai = resolve_backend_config(config_path=cfg_file, environ={})
+    assert generic_openai.api_key == "cfg-openai-key"
+
+    cfg_file.write_text(
+        json.dumps({"base_url": "http://other.local:8080/v1", "api_key": "cfg-other-key"}),
+        encoding="utf-8",
+    )
+    cross_overridden = resolve_backend_config(
+        base_url="https://api.openai.com/v1", config_path=cfg_file, environ={}
+    )
+    assert cross_overridden.api_key == ""
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"text": "Hello", "duration": "n/a"},
+        {"text": "Hello", "duration": "n/a", "segments": []},
+        {"text": "Hello", "duration": -1.0},
+    ],
+)
+def test_parse_segments_rejects_invalid_duration(payload: dict) -> None:
+    with pytest.raises(CliError) as exc_info:
+        parse_segments(payload, default_speaker=UNLABELLED_SPEAKER)
+    error = exc_info.value
+    assert error.exit_code == ExitCode.FAILURE
+    assert "duration" in error.message
 
 
 def test_parse_segments_text_fallback_when_unlabelled() -> None:

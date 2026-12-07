@@ -18,6 +18,7 @@ from .models import (
     ChunkTranscript,
     Segment,
     failure,
+    parse_non_negative_number,
 )
 from .output import log_verbose
 
@@ -99,7 +100,12 @@ def parse_segments(
         if default_speaker is not None:
             fallback_text = str(payload.get("text", "")).strip()
             if fallback_text:
-                duration = float(payload.get("duration", 0.0) or 0.0)
+                duration = parse_non_negative_number(
+                    payload.get("duration"),
+                    "transcription response duration",
+                    default=0.0,
+                    hint="Verify the endpoint returns a numeric duration or segments.",
+                )
                 return [
                     Segment(
                         speaker=default_speaker,
@@ -114,7 +120,12 @@ def parse_segments(
         fallback_text = payload["text"].strip()
         if not fallback_text:
             return []
-        duration = float(payload.get("duration", 0.0) or 0.0)
+        duration = parse_non_negative_number(
+            payload.get("duration"),
+            "transcription response duration",
+            default=0.0,
+            hint="Verify the endpoint returns a numeric duration or segments.",
+        )
         return [
             Segment(
                 speaker=default_speaker,

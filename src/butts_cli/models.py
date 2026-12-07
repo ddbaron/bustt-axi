@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import shutil
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -27,7 +28,6 @@ DEFAULT_MAX_CHUNK_MB = 24
 DEFAULT_MAX_CHUNK_SECONDS = 1200.0
 OPENAI_RATE_PER_MINUTE_USD = 0.006
 
-LOCAL_DEFAULT_BASE_URL = "http://100.67.26.91:8080/v1"
 LOCAL_DEFAULT_MODEL = "tdt-0.6b-v3-f16"
 LOCAL_DEFAULT_MAX_CHUNK_MB = 15
 LOCAL_DEFAULT_MAX_CHUNK_SECONDS = 90.0
@@ -62,6 +62,31 @@ def failure(message: str, help_line: str) -> CliError:
     """Create a runtime/operational failure (exit code 1)."""
 
     return CliError(ExitCode.FAILURE, message, help_line)
+
+
+def parse_non_negative_number(
+    value: Any,
+    field: str,
+    *,
+    default: float,
+    hint: str,
+) -> float:
+    """Parse a non-negative numeric field from an external record."""
+
+    if value is None:
+        return default
+    number: float | None = None
+    try:
+        if not isinstance(value, bool):
+            number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        number = None
+    if number is None or not math.isfinite(number) or number < 0:
+        raise failure(
+            f"{field} must be a non-negative number, got {value!r}.",
+            hint,
+        )
+    return number
 
 
 @dataclass

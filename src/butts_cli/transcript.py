@@ -18,6 +18,7 @@ from .models import (
     Segment,
     SpeakerMap,
     failure,
+    parse_non_negative_number,
 )
 from .output import log_verbose
 from .speakers import apply_speaker_map_to_segments, read_transcript_json
@@ -187,21 +188,25 @@ def remap_existing_transcripts(
         data = read_transcript_json(transcript_path)
         segments = parse_segments({"segments": data["segments"]})
         remapped_segments = apply_speaker_map_to_segments(segments, speaker_map)
-        duration_seconds = float(
-            data.get(
-                "duration_seconds",
-                remapped_segments[-1].end if remapped_segments else 0.0,
-            )
+        duration_seconds = parse_non_negative_number(
+            data.get("duration_seconds"),
+            "duration_seconds",
+            default=remapped_segments[-1].end if remapped_segments else 0.0,
+            hint=f"Fix duration_seconds in {transcript_path} or re-transcribe the file.",
         )
         language_value = data.get("language")
         language = str(language_value) if language_value else None
         model = str(data.get("model", DEFAULT_TRANSCRIPTION_MODEL))
         diarized = bool(data.get("diarized", True))
         pricing = data.get("pricing")
-        rate_per_minute = (
-            float(pricing.get("rate_per_minute_usd", OPENAI_RATE_PER_MINUTE_USD))
-            if isinstance(pricing, dict)
-            else OPENAI_RATE_PER_MINUTE_USD
+        rate_per_minute = parse_non_negative_number(
+            pricing.get("rate_per_minute_usd") if isinstance(pricing, dict) else None,
+            "pricing.rate_per_minute_usd",
+            default=OPENAI_RATE_PER_MINUTE_USD,
+            hint=(
+                f"Fix pricing.rate_per_minute_usd in {transcript_path} "
+                "or re-transcribe the file."
+            ),
         )
 
         outputs = build_output_paths(out_dir, transcript_path)

@@ -14,6 +14,8 @@ from butts_cli.media import chunk_file, chunk_reasons, should_chunk
 from butts_cli.models import ChunkInfo, ChunkTranscript, CliError, Segment
 from butts_cli.transcript import detect_language, merge_chunk_segments
 
+LOCAL_URL = "http://localhost:8080/v1"
+
 
 def test_chunk_reasons_and_should_chunk(tmp_path: Path) -> None:
     audio = tmp_path / "sample.webm"
@@ -131,7 +133,9 @@ def test_chunk_cache_reuses_and_invalidates_on_backend_change(tmp_path: Path) ->
                 segments=[Segment(speaker="SPEAKER_0", start=0.0, end=5.0, text="Hi")],
             )
 
-    local_cfg = resolve_backend_config(backend="local", environ={}, home=tmp_path)
+    local_cfg = resolve_backend_config(
+        backend="local", base_url=LOCAL_URL, environ={}, home=tmp_path
+    )
     backend = _CountingBackend(local_cfg)
     opts = cache_options(
         backend=local_cfg,
@@ -171,7 +175,7 @@ def test_chunk_cache_reuses_and_invalidates_on_backend_change(tmp_path: Path) ->
 
     # Changing model invalidates cache
     other_cfg = resolve_backend_config(
-        backend="local", model="other-model", environ={}, home=tmp_path
+        backend="local", base_url=LOCAL_URL, model="other-model", environ={}, home=tmp_path
     )
     other_opts = cache_options(
         backend=other_cfg,

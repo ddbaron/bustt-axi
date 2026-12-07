@@ -14,7 +14,6 @@ from .models import (
     DEFAULT_MAX_CHUNK_MB,
     DEFAULT_MAX_CHUNK_SECONDS,
     DEFAULT_TRANSCRIPTION_MODEL,
-    LOCAL_DEFAULT_BASE_URL,
     LOCAL_DEFAULT_MAX_CHUNK_MB,
     LOCAL_DEFAULT_MAX_CHUNK_SECONDS,
     LOCAL_DEFAULT_MODEL,
@@ -62,7 +61,7 @@ def _validate_base_url(raw: str, source: str) -> str:
     if parts.scheme.lower() not in {"http", "https"} or not parts.netloc or not parts.hostname:
         raise usage_error(
             f"Invalid {source}: {value!r} must be an http:// or https:// URL with a host.",
-            f"Pass e.g. `--base-url {LOCAL_DEFAULT_BASE_URL}` or unset the override.",
+            "Pass e.g. `--base-url http://localhost:8080/v1` or unset the override.",
         )
     return value.rstrip("/")
 
@@ -72,7 +71,7 @@ def _parse_number(value: Any, *, source: str, noun: str, hint: str) -> float:
         if isinstance(value, bool):
             raise ValueError
         number = float(value)
-    except (TypeError, ValueError) as exc:
+    except (OverflowError, TypeError, ValueError) as exc:
         raise usage_error(f"{source} must be a {noun}.", hint) from exc
     if not math.isfinite(number):
         raise usage_error(f"{source} must be a {noun}.", hint)
@@ -200,13 +199,19 @@ def resolve_backend_config(
     if explicit_url:
         resolved_base = _validate_base_url(explicit_url, "base URL")
         transcriptions_url = _build_transcriptions_url(resolved_base)
-    elif not is_local_preset and direct_transcriptions_url:
+    elif is_local_preset:
+        raise usage_error(
+            "--backend local requires an explicit base URL.",
+            "Pass `--base-url http://localhost:8080/v1`, set BUTTS_BASE_URL or "
+            "OPENAI_API_BASE, or add `base_url` to ~/.config/butts/config.json.",
+        )
+    elif direct_transcriptions_url:
         transcriptions_url = _validate_base_url(
             direct_transcriptions_url, "OPENAI_AUDIO_TRANSCRIPTIONS_URL"
         )
         resolved_base = transcriptions_url.removesuffix("/audio/transcriptions")
     else:
-        resolved_base = LOCAL_DEFAULT_BASE_URL if is_local_preset else OPENAI_DEFAULT_BASE_URL
+        resolved_base = OPENAI_DEFAULT_BASE_URL
         transcriptions_url = _build_transcriptions_url(resolved_base)
 
     uses_openai_host = _is_openai_host(transcriptions_url)
@@ -220,14 +225,22 @@ def resolve_backend_config(
         or default_model
     )
 
-    # API key resolution (optional for local or custom non-OpenAI base URL)
-    resolved_key = (
-        (api_key.strip() if api_key else "")
-        or env.get("BUTTS_API_KEY", "").strip()
-        or env.get("OPENAI_API_KEY", "").strip()
-        or str(cfg.get("api_key", "")).strip()
-    )
-    require_api_key = (not is_local_preset) and uses_openai_host
+    # API key resolution (credentials stay on the endpoint they were configured for)
+    explicit_key = (api_key.strip() if api_key else "") or env.get("BUTTS_API_KEY", "").strip()
+    config_url = str(cfg.get("base_url", "")).strip()
+    config_backend = str(cfg.get("backend", "")).strip().lower()
+    config_is_generic = not config_url and not config_backend
+    config_matches_endpoint = (
+        bool(config_url) and _build_transcriptions_url(config_url) == transcriptions_url
+    ) or (not config_url and config_backend == raw_backend)
+    config_key = str(cfg.get("api_key", "")).strip()
+    if not (config_matches_endpoint or (config_is_generic and uses_openai_host)):
+        config_key = ""
+    if uses_openai_host:
+        resolved_key = explicit_key or env.get("OPENAI_API_KEY", "").strip() or config_key
+    else:
+        resolved_key = explicit_key or config_key
+    require_api_key = uses_openai_host
 
     # Diarization mode resolution
     if diarize is not None:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from butts_cli.models import CliError, Segment
+from butts_cli.models import CliError, ExitCode, Segment
 from butts_cli.speakers import (
     apply_speaker_map_to_segments,
     inspect_transcript_speakers,
@@ -130,6 +130,47 @@ def test_remap_existing_transcripts_preserves_model_and_pricing(tmp_path: Path) 
     )
     assert skipped[0]["written"] == []
     assert len(skipped[0]["skipped"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("overrides", "field"),
+    [
+        ({"duration_seconds": "n/a"}, "duration_seconds"),
+        ({"duration_seconds": -1.0}, "duration_seconds"),
+        ({"pricing": {"rate_per_minute_usd": "free"}}, "pricing.rate_per_minute_usd"),
+        ({"pricing": {"rate_per_minute_usd": -0.006}}, "pricing.rate_per_minute_usd"),
+    ],
+)
+def test_remap_rejects_invalid_numeric_transcript_fields(
+    tmp_path: Path, overrides: dict, field: str
+) -> None:
+    payload = {
+        "file": "call.webm",
+        "language": "en",
+        "duration_seconds": 5.0,
+        "segments": [{"speaker": "SPEAKER_0", "start": 0.0, "end": 5.0, "text": "Hello"}],
+        "pricing": {"rate_per_minute_usd": 0.0, "estimated_cost_usd": 0.0},
+    }
+    payload.update(overrides)
+    transcript = tmp_path / "call.json"
+    transcript.write_text(json.dumps(payload), encoding="utf-8")
+    map_file = tmp_path / "map.json"
+    map_file.write_text(json.dumps({"SPEAKER_0": "Derek"}), encoding="utf-8")
+    speaker_map = load_speaker_map(map_file)
+
+    with pytest.raises(CliError) as exc_info:
+        remap_existing_transcripts(
+            [transcript],
+            tmp_path / "out",
+            "json",
+            speaker_map,
+            overwrite=True,
+            skip_existing=False,
+            verbose=False,
+        )
+    error = exc_info.value
+    assert error.exit_code == ExitCode.FAILURE
+    assert field in error.message
 
 
 def test_inspect_transcript_speakers_groups_chunks_and_handles_empty(tmp_path: Path) -> None:

@@ -259,8 +259,8 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
             raise failure(
                 "OPENAI_API_KEY environment variable must be set for the OpenAI backend.",
                 (
-                    "Export OPENAI_API_KEY=..., pass --api-key, or use `--backend local` "
-                    "for a local STT endpoint."
+                    "Export OPENAI_API_KEY=..., pass --api-key, or point at a local "
+                    "endpoint with `--backend local --base-url <url>`."
                 ),
             )
         _validate_input_files(args.inputs)
