@@ -74,7 +74,26 @@ Environment overrides: `BUTTS_BACKEND`, `BUTTS_BASE_URL` (or `OPENAI_API_BASE`),
 `butts` is an on-demand transcription tool and does not install ambient session hooks. An installable Agent Skill is provided at `.agents/skills/butts/SKILL.md` for on-demand discovery in Claude Code, Codex, Pi, and agy.
 
 ## Speaker Maps and Remapping
-Flat and 3-layer (`global`, `chunks`, `windows`) speaker maps are supported:
+Flat speaker maps map raw labels to display names:
+```json
+{
+  "A": "Derek",
+  "B": "Kelly"
+}
+```
+
+For chunked runs where labels shift, use the 3-layer form (`global` < `chunks` < `windows`, most specific wins):
+```json
+{
+  "global": { "A": "Derek", "B": "Kelly" },
+  "chunks": { "1": { "A": "Kelly", "B": "Derek" } },
+  "windows": [
+    { "start": 1500, "end": 2000, "map": { "A": "Kelly" } }
+  ]
+}
+```
+
+Inspect labels by chunk, then remap an existing transcript offline:
 ```bash
 uv run butts transcripts/meeting.json --inspect-speakers
 uv run butts transcripts/meeting.json \
