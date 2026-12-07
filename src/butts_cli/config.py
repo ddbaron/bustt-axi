@@ -27,7 +27,7 @@ from .models import (
     usage_error,
 )
 
-DEFAULT_CONFIG_RELPATH = Path(".config") / "butts" / "config.json"
+DEFAULT_CONFIG_RELPATH = Path(".config") / "bustt-axi" / "config.json"
 
 
 def default_config_path(home: Path | None = None) -> Path:
@@ -128,10 +128,9 @@ def load_config_file(
             config_path = Path(env_path)
             explicit = True
         else:
-            candidate = default_config_path(home)
-            if not candidate.exists():
-                return {}, None
-            config_path = candidate
+            config_path = default_config_path(home)
+            if not config_path.exists():
+                config_path = config_path.parent.with_name("butts") / config_path.name
 
     if not config_path.exists():
         if explicit:

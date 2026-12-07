@@ -41,6 +41,19 @@ def test_config_defaults_to_openai_and_supports_local_preset(tmp_path: Path) -> 
     assert local_cfg.rate_per_minute_usd == 0.0
 
 
+def test_default_config_prefers_renamed_path_and_falls_back_to_legacy(tmp_path: Path) -> None:
+    legacy = tmp_path / ".config" / "butts" / "config.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('{"model": "legacy-model"}', encoding="utf-8")
+    assert resolve_backend_config(environ={}, home=tmp_path).model == "legacy-model"
+
+    renamed = tmp_path / ".config" / "bustt-axi" / "config.json"
+    renamed.parent.mkdir()
+    renamed.write_text('{"model": "renamed-model"}', encoding="utf-8")
+    assert resolve_backend_config(environ={}, home=tmp_path).model == "renamed-model"
+    assert resolve_backend_config(environ={"BUTTS_CONFIG": str(legacy)}).model == "legacy-model"
+
+
 def test_config_precedence_flags_over_env_over_file(tmp_path: Path) -> None:
     cfg_file = tmp_path / "config.json"
     cfg_file.write_text(

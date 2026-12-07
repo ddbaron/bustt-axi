@@ -121,7 +121,7 @@ def preprocess_audio(path: Path, temp_dir: Path, verbose: bool = False) -> Path:
     out_file = temp_dir / f"{path.stem}{AUDIO_PREPROCESS_SUFFIX}"
     log_verbose(
         verbose,
-        f"[butts] Preprocessing audio for {path.name} -> {out_file.name} "
+        f"[bustt-axi] Preprocessing audio for {path.name} -> {out_file.name} "
         f"(mono Opus {AUDIO_PREPROCESS_BITRATE}).",
     )
     cmd = [
@@ -224,7 +224,7 @@ def chunk_file(
 
     log_verbose(
         verbose,
-        f"[butts] Chunking {path.name} because {'; '.join(reasons)}. "
+        f"[bustt-axi] Chunking {path.name} because {'; '.join(reasons)}. "
         f"Target core chunk duration: {chunk_duration:.2f}s "
         f"(max actual chunk duration: {max_chunk_seconds:.2f}s, "
         f"max chunk size: {max_chunk_mb} MiB).",
@@ -246,7 +246,7 @@ def chunk_file(
 
         log_verbose(
             verbose,
-            f"[butts] Creating chunk {index}: {chunk_start:.2f}s–{chunk_end:.2f}s "
+            f"[bustt-axi] Creating chunk {index}: {chunk_start:.2f}s–{chunk_end:.2f}s "
             f"({planned_duration:.2f}s, estimated {estimated_size_mb:.2f} MiB) -> {out_file.name}",
         )
 
@@ -284,7 +284,7 @@ def chunk_file(
 
         log_verbose(
             verbose,
-            f"[butts] Chunk {index} ready: {file_size_mb(out_file):.2f} MiB, "
+            f"[bustt-axi] Chunk {index} ready: {file_size_mb(out_file):.2f} MiB, "
             f"{planned_duration:.2f}s.",
         )
 
@@ -315,7 +315,7 @@ def prepare_chunks(
             duration = probe_duration(input_path)
             log_verbose(
                 verbose,
-                f"[butts] Preprocessed audio is {file_size_mb(input_path):.2f} MiB, "
+                f"[bustt-axi] Preprocessed audio is {file_size_mb(input_path):.2f} MiB, "
                 f"{duration:.2f}s.",
             )
         else:

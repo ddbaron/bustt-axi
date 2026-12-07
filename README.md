@@ -1,12 +1,12 @@
-# butts – Diarized & Local Transcription CLI
+# bustt-axi – Diarized & Local Transcription CLI
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-`butts` is an agent-friendly (AXI) Python CLI that transcribes `.webm`, `.mp4`, `.mp3`, `.m4a`, and `.wav` recordings into structured JSON and/or TXT transcripts. It defaults to OpenAI's `gpt-4o-transcribe-diarize` for speaker-labeled transcripts and supports configurable local OpenAI-compatible STT endpoints (such as self-hosted Parakeet on Tailscale) at zero API cost.
+`bustt-axi` is an agent-friendly (AXI) Python CLI that transcribes `.webm`, `.mp4`, `.mp3`, `.m4a`, and `.wav` recordings into structured JSON and/or TXT transcripts. It defaults to OpenAI's `gpt-4o-transcribe-diarize` for speaker-labeled transcripts and supports configurable local OpenAI-compatible STT endpoints (such as self-hosted Parakeet on Tailscale) at zero API cost.
 
 ## Features
-- **AXI-compliant agent interface:** compact TOON output on stdout, structured stdout errors with exit codes (`0` ok, `1` failure, `2` usage), content-first home view on bare `butts`, fast `--version`, and progress logs isolated to stderr.
-- **OpenAI diarization (default) & local STT:** switch to a self-hosted OpenAI-compatible `/v1/audio/transcriptions` endpoint via `--backend local`, `--base-url`, `--model`, environment variables, or `~/.config/butts/config.json`.
+- **AXI-compliant agent interface:** compact TOON output on stdout, structured stdout errors with exit codes (`0` ok, `1` failure, `2` usage), content-first home view on bare `bustt-axi`, fast `--version`, and progress logs isolated to stderr.
+- **OpenAI diarization (default) & local STT:** switch to a self-hosted OpenAI-compatible `/v1/audio/transcriptions` endpoint via `--backend local`, `--base-url`, `--model`, environment variables, or `~/.config/bustt-axi/config.json`.
 - **Automatic audio preprocessing & chunking:** extracts compact 32 kbps mono Opus audio (`--preprocess-audio auto`) and chunks by both size (`--max-chunk-mb`) and duration (`--max-chunk-seconds`) with 1.5 s overlaps and deduplication.
 - **Resumable chunk cache:** completed chunks are cached under `transcripts/.butts-cache/` and reused on rerun unless `--overwrite` or backend/chunking options change.
 - **Speaker reconciliation:** 3-layer speaker maps (`global` < `chunks` < `windows`), `--inspect-speakers`, and offline `--remap-only`.
@@ -18,31 +18,35 @@
 - `OPENAI_API_KEY` for the default OpenAI backend (never sent to non-OpenAI endpoints; local endpoints need no key unless you pass one explicitly).
 
 ## Quick Start
+The package and command were renamed from `butts` to `bustt-axi`.
+
 ```bash
-git clone https://github.com/ddbaron/butts.git
-cd butts
+git clone https://github.com/ddbaron/bustt-axi.git
+cd bustt-axi
 
 # Install environment and dev tools via uv
 uv sync
 
 # Show live backend status and recent transcripts (AXI home view)
-uv run butts
+uv run bustt-axi
 
 # Transcribe with OpenAI diarization (default)
 OPENAI_API_KEY=sk-your-key \
-uv run butts path/to/video.mp4 --out transcripts --format json+txt --verbose
+uv run bustt-axi path/to/video.mp4 --out transcripts --format json+txt --verbose
 
 # Transcribe with local OpenAI-compatible STT (no API key, $0 cost)
-uv run butts path/to/memo.mp4 --backend local --out transcripts --format json+txt
+uv run bustt-axi path/to/memo.mp4 --backend local --out transcripts --format json+txt
 ```
 
 ## Local Speech-to-Text Configuration
-`butts` supports self-hosted OpenAI-compatible `/v1/audio/transcriptions` endpoints via flags, environment variables, or `~/.config/butts/config.json` (precedence: flags > env > config > defaults).
+`bustt-axi` supports self-hosted OpenAI-compatible `/v1/audio/transcriptions` endpoints via flags, environment variables, or `~/.config/bustt-axi/config.json` (precedence: flags > env > config > defaults).
 
-The `--backend local` preset defaults to `http://127.0.0.1:8080/v1` (model `tdt-0.6b-v3-f16`, no API key, `verbose_json` with single unlabelled speaker `SPEAKER_0`, chunk limits `15 MiB` / `90 s`, and `$0.00/min` pricing metadata). To point `--backend local` at a remote or self-hosted server, set `base_url` in `~/.config/butts/config.json`, or override it with `BUTTS_BASE_URL` (or `OPENAI_API_BASE`) or `--base-url`. Transcribe with the default local endpoint:
+If the new default file is absent, the CLI reads `~/.config/butts/config.json`. Use `--config` or `BUTTS_CONFIG` to select an explicit file.
+
+The `--backend local` preset defaults to `http://127.0.0.1:8080/v1` (model `tdt-0.6b-v3-f16`, no API key, `verbose_json` with single unlabelled speaker `SPEAKER_0`, chunk limits `15 MiB` / `90 s`, and `$0.00/min` pricing metadata). To point `--backend local` at a remote or self-hosted server, set `base_url` in `~/.config/bustt-axi/config.json`, or override it with `BUTTS_BASE_URL` (or `OPENAI_API_BASE`) or `--base-url`. Transcribe with the default local endpoint:
 
 ```bash
-uv run butts recording.webm --backend local --out transcripts
+uv run bustt-axi recording.webm --backend local --out transcripts
 ```
 
 Ambient `OPENAI_API_KEY` is only sent to `api.openai.com`. For a secured local endpoint, pass an explicit key with `--api-key` or `BUTTS_API_KEY`, or configure `api_key` together with the non-OpenAI `backend` / `base_url` in the config file.
@@ -50,13 +54,13 @@ Ambient `OPENAI_API_KEY` is only sent to `api.openai.com`. For a secured local e
 For a custom endpoint or a future local speaker-labelling endpoint that supports `diarized_json`:
 
 ```bash
-uv run butts recording.webm \
+uv run bustt-axi recording.webm \
   --base-url http://127.0.0.1:8081/v1 \
   --model my-diarizer-model \
   --diarize
 ```
 
-Optional `~/.config/butts/config.json` (or `--config <path>` / `BUTTS_CONFIG`):
+Optional `~/.config/bustt-axi/config.json` (or `--config <path>` / `BUTTS_CONFIG`):
 ```json
 {
   "backend": "local",
@@ -71,7 +75,7 @@ Optional `~/.config/butts/config.json` (or `--config <path>` / `BUTTS_CONFIG`):
 Environment overrides: `BUTTS_BACKEND`, `BUTTS_BASE_URL` (or `OPENAI_API_BASE`), `BUTTS_MODEL`, `BUTTS_API_KEY` (explicit key for any endpoint), `OPENAI_API_KEY` (OpenAI endpoints only), `BUTTS_DIARIZE`, `BUTTS_MAX_CHUNK_MB`, `BUTTS_MAX_CHUNK_SECONDS`, `BUTTS_CONFIG`.
 
 ## Agent Discovery (Skill)
-`butts` is an on-demand transcription tool and does not install ambient session hooks. An installable Agent Skill is provided at `.agents/skills/butts/SKILL.md` for on-demand discovery in Claude Code, Codex, Pi, and agy.
+`bustt-axi` is an on-demand transcription tool and does not install ambient session hooks. An installable Agent Skill is provided at `.agents/skills/bustt-axi/SKILL.md` for on-demand discovery in Claude Code, Codex, Pi, and agy.
 
 ## Speaker Maps and Remapping
 Flat speaker maps map raw labels to display names:
@@ -95,8 +99,8 @@ For chunked runs where labels shift, use the 3-layer form (`global` < `chunks` <
 
 Inspect labels by chunk, then remap an existing transcript offline:
 ```bash
-uv run butts transcripts/meeting.json --inspect-speakers
-uv run butts transcripts/meeting.json \
+uv run bustt-axi transcripts/meeting.json --inspect-speakers
+uv run bustt-axi transcripts/meeting.json \
   --remap-only \
   --speaker-map speaker_map.json \
   --out transcripts/remapped \

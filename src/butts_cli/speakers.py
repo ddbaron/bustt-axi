@@ -213,18 +213,18 @@ def read_transcript_json(path: Path) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise failure(
             f"Transcript file is not valid JSON: {path}: {exc}",
-            "Pass a valid butts transcript JSON file.",
+            "Pass a valid bustt-axi transcript JSON file.",
         ) from exc
 
     if not isinstance(data, dict):
         raise failure(
             f"Transcript JSON must be an object: {path}",
-            "Pass a valid butts transcript JSON file.",
+            "Pass a valid bustt-axi transcript JSON file.",
         )
     if not isinstance(data.get("segments"), list):
         raise failure(
             f"Transcript JSON missing segments list: {path}",
-            "Pass a valid butts transcript JSON file.",
+            "Pass a valid bustt-axi transcript JSON file.",
         )
     return data
 

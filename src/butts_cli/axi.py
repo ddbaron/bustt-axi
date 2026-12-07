@@ -66,7 +66,7 @@ def _credential_summary(backend: BackendConfig) -> str:
 
 
 def home_document(backend: BackendConfig, cwd: Path | None = None) -> dict[str, object]:
-    """Content-first AXI home view for bare `butts` invocation."""
+    """Content-first AXI home view for bare `bustt-axi` invocation."""
 
     root = Path.cwd() if cwd is None else cwd
     mode = "diarized" if backend.diarize else "unlabelled"
@@ -105,7 +105,7 @@ def home_document(backend: BackendConfig, cwd: Path | None = None) -> dict[str, 
 
 
 def help_document() -> dict[str, object]:
-    """Concise AXI reference document for `butts --help`."""
+    """Concise AXI reference document for `bustt-axi --help`."""
 
     return {
         "usage": f"{PROG} [options] <inputs...> | {PROG} doctor",
@@ -137,7 +137,8 @@ def help_document() -> dict[str, object]:
             ),
             "--api-key KEY: optional API key override (never printed to stdout)",
             "--diarize / --no-diarize: request diarized_json vs verbose_json",
-            "--config PATH: JSON config file (default: ~/.config/butts/config.json)",
+            "--config PATH: JSON config file (default: ~/.config/bustt-axi/config.json; "
+            "falls back to ~/.config/butts/config.json if absent)",
             "--chunking {auto,none}: automatic chunking (default: auto)",
             (
                 f"--max-chunk-mb N: max chunk size in MiB (openai: {DEFAULT_MAX_CHUNK_MB}; "
@@ -181,7 +182,7 @@ def help_document() -> dict[str, object]:
 
 
 def doctor_help_document() -> dict[str, object]:
-    """AXI help document for `butts doctor --help`."""
+    """AXI help document for `bustt-axi doctor --help`."""
 
     return {
         "command": "doctor -- report backend config, credential status, and ffmpeg availability",
