@@ -1,0 +1,208 @@
+"""Tests for chunk planning, segment merging/dedup, and chunk caching."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from butts_cli.backend import transcribe_chunk_cached
+from butts_cli.cache import cache_options
+from butts_cli.config import resolve_backend_config
+from butts_cli.media import chunk_file, chunk_reasons, should_chunk
+from butts_cli.models import ChunkInfo, ChunkTranscript, CliError, Segment
+from butts_cli.transcript import detect_language, merge_chunk_segments
+
+
+def test_chunk_reasons_and_should_chunk(tmp_path: Path) -> None:
+    audio = tmp_path / "sample.webm"
+    audio.write_bytes(b"x" * (2 * 1024 * 1024))
+
+    assert chunk_reasons(audio, 60.0, "none", 1, 30.0) == []
+    assert not should_chunk(audio, 60.0, "none", 1, 30.0)
+
+    reasons = chunk_reasons(audio, 120.0, "auto", 1, 90.0)
+    assert len(reasons) == 2
+    assert "size" in reasons[0]
+    assert "duration" in reasons[1]
+    assert should_chunk(audio, 120.0, "auto", 1, 90.0)
+
+
+def test_chunk_file_no_chunking_returns_single_chunk(tmp_path: Path) -> None:
+    audio = tmp_path / "short.webm"
+    audio.write_bytes(b"x" * 1024)
+
+    plan = chunk_file(audio, 30.0, "auto", 15, 90.0)
+    assert len(plan.chunks) == 1
+    assert plan.chunks[0].path == audio
+    assert plan.chunks[0].start == 0.0
+    assert plan.chunks[0].end == 30.0
+
+
+def test_chunk_file_splits_by_duration_with_overlap(tmp_path: Path) -> None:
+    audio = tmp_path / "long.webm"
+    audio.write_bytes(b"x" * 100_000)
+
+    def fake_ffmpeg(cmd: list[str]) -> None:
+        out_path = Path(cmd[-1])
+        out_path.write_bytes(b"chunk-bytes")
+
+    with patch("butts_cli.media.run_subprocess", side_effect=fake_ffmpeg):
+        plan = chunk_file(audio, 200.0, "auto", 15, 90.0)
+
+    try:
+        assert len(plan.chunks) == 3
+        assert plan.chunks[0].start == 0.0
+        assert plan.chunks[0].end == pytest.approx(88.5)
+        assert plan.chunks[1].start == pytest.approx(85.5)
+        assert plan.chunks[1].end == pytest.approx(175.5)
+        assert plan.chunks[2].start == pytest.approx(172.5)
+        assert plan.chunks[2].end == pytest.approx(200.0)
+        for chunk in plan.chunks:
+            assert chunk.end - chunk.start <= 90.0 + 0.001
+    finally:
+        plan.cleanup()
+        assert plan.temp_dir is not None and not plan.temp_dir.exists()
+
+
+def test_chunk_file_rejects_impossible_limits(tmp_path: Path) -> None:
+    audio = tmp_path / "huge.webm"
+    audio.write_bytes(b"x" * (10 * 1024 * 1024))
+
+    with pytest.raises(CliError) as exc_info:
+        chunk_file(audio, 20.0, "auto", 1, 2.0)
+    assert "Unable to create chunks" in exc_info.value.message
+
+
+def test_merge_chunk_segments_deduplicates_and_clamps_overlap(tmp_path: Path) -> None:
+    c0 = ChunkInfo(path=tmp_path / "c0.webm", start=0.0, end=10.0)
+    c1 = ChunkInfo(path=tmp_path / "c1.webm", start=8.5, end=20.0)
+
+    t0 = ChunkTranscript(
+        chunk=c0,
+        language="en",
+        segments=[
+            Segment(speaker="A", start=0.0, end=4.0, text="Hello there."),
+            Segment(speaker="B", start=8.6, end=9.8, text="See you soon!"),
+        ],
+    )
+    t1 = ChunkTranscript(
+        chunk=c1,
+        language="en",
+        segments=[
+            # Duplicate of previous chunk overlap (different punctuation/case)
+            Segment(speaker="B", start=0.1, end=1.5, text="see you soon"),
+            # Non-duplicate overlapping slightly with previous end
+            Segment(speaker="A", start=1.2, end=3.0, text="Wait one second."),
+        ],
+    )
+
+    merged = merge_chunk_segments([t1, t0])
+    assert len(merged) == 3
+    assert merged[0].text == "Hello there."
+    assert merged[0].chunk_index == 0
+    assert merged[1].text == "See you soon!"
+    assert merged[1].start == pytest.approx(8.6)
+    assert merged[1].end == pytest.approx(10.0)
+    assert merged[2].text == "Wait one second."
+    assert merged[2].start == pytest.approx(10.0)
+    assert merged[2].end == pytest.approx(11.5)
+    assert merged[2].chunk_index == 1
+    assert detect_language([t0, t1]) == "en"
+
+
+def test_chunk_cache_reuses_and_invalidates_on_backend_change(tmp_path: Path) -> None:
+    source = tmp_path / "meeting.webm"
+    source.write_bytes(b"audio-data")
+    chunk = ChunkInfo(path=source, start=0.0, end=12.0)
+    out_dir = tmp_path / "out"
+
+    class _CountingBackend:
+        def __init__(self, cfg) -> None:
+            self.config = cfg
+            self.calls = 0
+
+        def transcribe(self, ch: ChunkInfo, *, verbose: bool = False) -> ChunkTranscript:
+            self.calls += 1
+            return ChunkTranscript(
+                chunk=ch,
+                language="en",
+                segments=[Segment(speaker="SPEAKER_0", start=0.0, end=5.0, text="Hi")],
+            )
+
+    local_cfg = resolve_backend_config(backend="local", environ={})
+    backend = _CountingBackend(local_cfg)
+    opts = cache_options(
+        backend=local_cfg,
+        chunking="auto",
+        max_chunk_mb=15,
+        max_chunk_seconds=90.0,
+        preprocess_audio="auto",
+    )
+
+    first = transcribe_chunk_cached(
+        backend,
+        chunk,
+        source_file=source,
+        out_dir=out_dir,
+        chunk_index=0,
+        total_chunks=1,
+        options=opts,
+        overwrite=False,
+        verbose=False,
+    )
+    assert not first.cached
+    assert backend.calls == 1
+
+    second = transcribe_chunk_cached(
+        backend,
+        chunk,
+        source_file=source,
+        out_dir=out_dir,
+        chunk_index=0,
+        total_chunks=1,
+        options=opts,
+        overwrite=False,
+        verbose=False,
+    )
+    assert second.cached
+    assert backend.calls == 1
+
+    # Changing model invalidates cache
+    other_cfg = resolve_backend_config(backend="local", model="other-model", environ={})
+    other_opts = cache_options(
+        backend=other_cfg,
+        chunking="auto",
+        max_chunk_mb=15,
+        max_chunk_seconds=90.0,
+        preprocess_audio="auto",
+    )
+    third = transcribe_chunk_cached(
+        backend,
+        chunk,
+        source_file=source,
+        out_dir=out_dir,
+        chunk_index=0,
+        total_chunks=1,
+        options=other_opts,
+        overwrite=False,
+        verbose=False,
+    )
+    assert not third.cached
+    assert backend.calls == 2
+
+    # --overwrite bypasses cache
+    fourth = transcribe_chunk_cached(
+        backend,
+        chunk,
+        source_file=source,
+        out_dir=out_dir,
+        chunk_index=0,
+        total_chunks=1,
+        options=other_opts,
+        overwrite=True,
+        verbose=False,
+    )
+    assert not fourth.cached
+    assert backend.calls == 3

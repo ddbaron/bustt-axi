@@ -3,12 +3,12 @@
 This document orients any agentic contributor who touches this repo. It captures how to build, run, and extend the diarizing CLI while preserving the project’s conventions. There are currently **no Cursor/Copilot rule files** in the tree, so the guidance below is the canonical source.
 
 ## 1. PROJECT SNAPSHOT
-- **Purpose:** `butts` is a Python CLI that preprocesses large/video inputs into compact audio, chunks upload-sized or overlong audio/video as needed, caches completed chunk transcriptions, calls OpenAI’s `gpt-4o-transcribe-diarize`, and emits diarized transcripts (JSON and/or TXT).
+- **Purpose:** `butts` is an AXI-compliant Python CLI that preprocesses large/video inputs into compact audio, chunks upload-sized or overlong audio/video as needed, caches completed chunk transcriptions, calls OpenAI’s `gpt-4o-transcribe-diarize` or a configurable local OpenAI-compatible STT endpoint, and emits transcripts (JSON and/or TXT) with TOON summaries on stdout.
 - **Structure:**
-  - `src/butts_cli/cli.py` – the entire CLI implementation.
+  - `src/butts_cli/` – modular CLI implementation (`cli.py`, `axi.py`, `backend.py`, `cache.py`, `config.py`, `media.py`, `models.py`, `output.py`, `pipeline.py`, `speakers.py`, `transcript.py`).
   - `pyproject.toml` – Hatch/uv metadata; script entry point `butts_cli.cli:main`.
-  - `spec.md` – feature specification + known limitations (25 MB upload limit, diarization quality caveats).
-  - `plan.md` – implementation checklist (items 1‑8 and phases 10‑14 done; step 9 remains for future tests).
+  - `scripts/check_file_size.py` – per-file LOC guard (warn > 500, error >= 1000).
+  - `tests/` – offline pytest suite.
   - `samples/` and `transcripts/` – ad hoc artifacts (gitignored outputs belong under `transcripts/`).
 
 ## 2. ENVIRONMENT & DEPENDENCIES
@@ -22,8 +22,8 @@ This document orients any agentic contributor who touches this repo. It captures
   uv pip install --python .venv/bin/python -e .
   ```
 - **Activation (if needed):** `source .venv/bin/activate`. Prefer `uv run …` for one-off commands.
-- **Core runtime deps:** `requests>=2.32.3`, plus **system-level ffmpeg/ffprobe** for audio preprocessing and chunking.
-- **Secrets:** `OPENAI_API_KEY` **must** be present in the environment; no other secrets are stored locally.
+- **Core runtime deps:** `requests>=2.32.3` and `toon-format>=1.2,<2`, plus **system-level ffmpeg/ffprobe** for audio preprocessing and chunking.
+- **Secrets:** `OPENAI_API_KEY` is required for the default OpenAI backend and optional for `--backend local` or custom non-OpenAI `--base-url`.
 
 ## 3. BUILD / LINT / TEST COMMANDS
 - **Build wheel/sdist (checks packaging):**
@@ -34,20 +34,20 @@ This document orients any agentic contributor who touches this repo. It captures
   ```bash
   uv pip install --python .venv/bin/python ruff
   ```
-- **Lint all Python (no repo config; relies on Ruff defaults):**
+- **Lint all Python:**
   ```bash
-  uv run ruff check src
+  uv run ruff check src tests scripts
+  python3 scripts/check_file_size.py
   ```
 - **Format (if you adopt Ruff formatter):**
   ```bash
-  uv run ruff format src
+  uv run ruff format src tests scripts
   ```
-- **Tests:** no automated suite yet (plan.md step 9). When tests arrive, standardize on Pytest:
+- **Tests:** offline Pytest suite under `tests/`:
   ```bash
-  uv run pytest                 # full suite (future)
-  uv run pytest tests/test_cli.py::test_some_case   # single test example
+  uv run pytest
+  uv run pytest tests/test_cli.py::test_some_case
   ```
-  _Until tests exist, rely on manual CLI runs (see below)._ 
 - **Type checking (optional for larger changes):**
   ```bash
   uv pip install --python .venv/bin/python mypy
@@ -80,11 +80,11 @@ uv run butts transcripts/recording.json --inspect-speakers
 ## 5. CODE STYLE & DESIGN GUIDELINES
 ### Imports & modules
 - Always include `from __future__ import annotations` in new modules.
-- Standard library first, blank line, third-party libs (only `requests` currently). Keep alphabetized blocks.
+- Standard library first, blank line, third-party libs (`requests`, `toon_format`). Keep alphabetized blocks.
 - Prefer `pathlib.Path` over `os.path`; avoid manual string path building.
 
 ### Typing & structure
-- Use type hints everywhere (functions, dataclasses, complex literals). Use `typing.Sequence`, `Dict`, `List` as in `cli.py`.
+- Use type hints everywhere (functions, dataclasses, complex literals) with built-in generics (`list`, `dict`) and `collections.abc.Sequence`.
 - Data records (chunks, segments, transcripts) should use `@dataclass` for clarity.
 - Keep helper functions “pure” where possible (no hidden state); pass `verbose`, `speaker_map`, etc. explicitly.
 
@@ -94,18 +94,18 @@ uv run butts transcripts/recording.json --inspect-speakers
 
 ### CLI & error handling
 - Use `argparse` for any new CLI flags; convert file inputs to `Path` immediately.
-- Enforce option invariants in `_validate_flags` to fail fast with `SystemExit`.
-- When interacting with the API or filesystem, raise `SystemExit` with actionable, user-friendly text (mirroring `cli.py`).
-- Wrap subprocess calls through `_run_subprocess` to centralize ffmpeg/ffprobe error reporting.
+- Enforce option invariants in `_validate_flags` to fail fast with `CliError` (`ExitCode.USAGE`).
+- When interacting with the API or filesystem, raise `CliError` (`ExitCode.FAILURE`) with actionable, user-friendly text rendered as TOON on stdout.
+- Wrap subprocess calls through `run_subprocess` to centralize ffmpeg/ffprobe error reporting.
 
 ### Logging
-- All human-facing progress logs should go through `_log(verbose, message)`; never use bare `print` outside that helper.
-- Include file names/chunk indices in verbose logs for traceability, as demonstrated in `_transcribe_chunk` and `_chunk_file`.
-- Keep progress logs flushed so long OpenAI requests do not look stalled. Use `_emit` for intentional command output such as `--inspect-speakers`.
+- All human-facing progress logs should go through `log_verbose(verbose, message)` (written to stderr so stdout stays pure TOON); never use bare `print` outside `output.py`.
+- Include file names/chunk indices in verbose logs for traceability, as demonstrated in `OpenAICompatibleBackend.transcribe` and `chunk_file`.
+- Keep progress logs flushed on stderr so long requests do not look stalled. Use `output.write_document` for structured stdout output.
 
 ### Networking & retries
-- One HTTP client (`requests.post`) lives inside `_transcribe_chunk`. If you add more calls, reuse the same pattern: `max_attempts`, exponential backoff, retry on {429, 500, 502, 503, 504}.
-- Never store API responses raw; parse JSON immediately and validate structure (see `_parse_segments`).
+- One HTTP client (`requests.post`) lives inside `OpenAICompatibleBackend.transcribe`. If you add more calls, reuse the same pattern: `max_attempts`, exponential backoff, retry on {429, 500, 502, 503, 504}.
+- Never store API responses raw; parse JSON immediately and validate structure (see `parse_segments`).
 - Chunk caches must store normalized segments plus invalidation metadata only, never raw API response bodies. Keep cache metadata in sync with source fingerprint, model, preprocessing settings, chunk settings, and chunk metadata.
 
 ### Naming conventions
@@ -131,12 +131,8 @@ uv run butts transcripts/recording.json --inspect-speakers
 - **Speaker reconciliation:** global speaker maps work for stable labels; per-chunk and time-window maps are available when diarization labels change across chunks or within a transcript. `--remap-only` can repair existing JSON outputs without re-transcribing.
 - **Diagnostics:** `--inspect-speakers` reads existing JSON outputs without requiring `OPENAI_API_KEY` and summarizes labels by `chunk_index`. Verbose transcription runs report chunk elapsed time, cache/API counts, estimated cost, and total elapsed time.
 - **Audio quality impacts diarization:** noisy/overlapping speech can produce inaccurate speaker labels. Document any audio-cleanup steps in PR descriptions.
-- **No automated test suite yet:** after meaningful changes, run:
-  ```bash
-  uv run butts samples/manual-test.webm --chunking none --out transcripts --overwrite --verbose
-  ```
-  Inspect `transcripts/manual-test.json` to ensure diarized structure remains sane.
-- **API cost awareness:** `_write_json_output` estimates price at $0.006/min; update this constant if OpenAI pricing changes.
+- **Automated test suite:** run `uv run pytest`, `uv run ruff check src tests scripts`, and `python3 scripts/check_file_size.py` after meaningful changes.
+- **API cost awareness:** `OPENAI_RATE_PER_MINUTE_USD` estimates OpenAI price at $0.006/min (local/non-OpenAI endpoints default to $0.00/min); update this constant if OpenAI pricing changes.
 
 ## 8. EXTENDING THE TOOLING
 - If you add new outputs (SRT/VTT, etc.), mirror existing helpers: parse once, format in dedicated functions, respect `--format` semantics.
