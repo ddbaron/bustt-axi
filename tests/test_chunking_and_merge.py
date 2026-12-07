@@ -115,6 +115,28 @@ def test_merge_chunk_segments_deduplicates_and_clamps_overlap(tmp_path: Path) ->
     assert detect_language([t0, t1]) == "en"
 
 
+def test_merge_chunk_segments_drops_fully_covered_segment(tmp_path: Path) -> None:
+    c0 = ChunkInfo(path=tmp_path / "c0.webm", start=0.0, end=88.5)
+    c1 = ChunkInfo(path=tmp_path / "c1.webm", start=85.5, end=100.0)
+    t0 = ChunkTranscript(
+        chunk=c0,
+        segments=[Segment(speaker="A", start=86.0, end=88.5, text="so anyway")],
+    )
+    t1 = ChunkTranscript(
+        chunk=c1,
+        segments=[
+            Segment(speaker="A", start=0.0, end=1.4, text="so"),
+            Segment(speaker="A", start=1.5, end=2.2, text="anyway"),
+        ],
+    )
+
+    merged = merge_chunk_segments([t0, t1])
+    assert [segment.text for segment in merged] == ["so", "so anyway"]
+    assert all(segment.start <= segment.end for segment in merged)
+    assert merged[1].start == pytest.approx(86.9)
+    assert merged[1].end == pytest.approx(88.5)
+
+
 def test_chunk_cache_reuses_and_invalidates_on_backend_change(tmp_path: Path) -> None:
     source = tmp_path / "meeting.webm"
     source.write_bytes(b"audio-data")

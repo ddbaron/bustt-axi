@@ -66,9 +66,11 @@ def merge_chunk_segments(chunks: Sequence[ChunkTranscript]) -> list[Segment]:
             continue
 
         if segment.start < prev.end:
+            if segment.end <= prev.end:
+                continue
             segment = Segment(
                 speaker=segment.speaker,
-                start=max(prev.end, segment.start),
+                start=prev.end,
                 end=segment.end,
                 text=segment.text,
                 raw_speaker=segment.raw_speaker,
