@@ -120,85 +120,96 @@ def _atomic_write(path: Path, content: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def _fix_guidance(agent: str, path: Path) -> str:
+    """Return the guidance for an unmanaged path that blocks writes."""
+
+    if agent == "opencode":
+        return f"Remove or rename {path}, then retry."
+    return f"Fix the JSON in {path}, or move it aside, then retry."
+
+
+def _next_step(agent: str, status: str) -> str:
+    """Return the command that follows the reported status."""
+
+    if status in {"installed", "already installed", "repaired"}:
+        return f"{PROG} setup hooks --agent {agent} --uninstall"
+    return f"{PROG} setup hooks --agent {agent}"
+
+
 def setup_hooks(args: Namespace) -> dict[str, object]:
     """Report, preview, install, repair, or remove one managed project integration."""
 
     path = _TARGETS[args.agent]
     command = _command()
+    blocked: str | None = None
     try:
         if path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink():
             raise ValueError("Integration path must stay inside the workspace")
         original = path.read_text(encoding="utf-8") if path.exists() else None
+
+        present = original is not None
+        replacement: str | None = None
+        removed: str | None = None
+        if args.agent == "opencode":
+            if present and original is not None and not original.startswith(_PLUGIN_MARKER):
+                blocked = "unmanaged plugin present"
+            else:
+                replacement = _opencode_plugin(command)
+        else:
+            try:
+                present, replacement, without = _updated_json(original, command)
+                removed = json.dumps(without, indent=2) + "\n"
+            except ValueError as exc:
+                blocked = f"unmanaged settings present: {exc}"
+
+        if blocked is not None:
+            if not (args.status or args.dry_run):
+                raise failure(
+                    f"Cannot manage {args.agent} integration at {path}: {blocked}.",
+                    _fix_guidance(args.agent, path),
+                )
+            status = f"not installed ({blocked})"
+        elif args.status:
+            status = (
+                "installed"
+                if present and replacement == original
+                else ("repair needed" if present else "not installed")
+            )
+        elif args.uninstall:
+            status = "removed" if present else "not installed"
+            if present:
+                if removed is None:
+                    path.unlink()
+                else:
+                    _atomic_write(path, removed)
+        elif replacement == original:
+            status = "already installed"
+        else:
+            assert replacement is not None
+            status = (
+                ("would repair" if present else "would install")
+                if args.dry_run
+                else ("repaired" if present else "installed")
+            )
+            if not args.dry_run:
+                _atomic_write(path, replacement)
+
+        help_line = (
+            _fix_guidance(args.agent, path)
+            if blocked is not None
+            else _next_step(args.agent, status)
+        )
+        doc: dict[str, object] = {
+            "agent": args.agent,
+            "path": str(path),
+            "status": status,
+            "help": [help_line, PROG],
+        }
+        if args.agent == "codex" and not args.uninstall:
+            doc["activation"] = "Enable hooks in Codex via [features] hooks = true if disabled."
+        return doc
     except (OSError, ValueError) as exc:
         raise failure(
             f"Cannot manage {args.agent} integration at {path}: {exc}",
             "Check the workspace file and permissions, then retry.",
         ) from exc
-
-    blocked: str | None = None
-    present = original is not None
-    replacement: str | None = None
-    removed: str | None = None
-    if args.agent == "opencode":
-        if present and original is not None and not original.startswith(_PLUGIN_MARKER):
-            blocked = "unmanaged plugin present"
-        else:
-            replacement = _opencode_plugin(command)
-    else:
-        try:
-            present, replacement, without = _updated_json(original, command)
-            removed = json.dumps(without, indent=2) + "\n"
-        except ValueError as exc:
-            blocked = f"unmanaged settings present: {exc}"
-
-    if blocked is not None:
-        if not (args.status or args.dry_run):
-            hint = (
-                f"Remove or rename {path}, then retry."
-                if args.agent == "opencode"
-                else f"Fix the JSON in {path}, or move it aside, then retry."
-            )
-            raise failure(
-                f"Cannot manage {args.agent} integration at {path}: {blocked}.",
-                hint,
-            )
-        status = f"not installed ({blocked})"
-    elif args.status:
-        status = (
-            "installed"
-            if present and replacement == original
-            else ("repair needed" if present else "not installed")
-        )
-    elif args.uninstall:
-        status = "removed" if present else "not installed"
-        if present:
-            if removed is None:
-                path.unlink()
-            else:
-                _atomic_write(path, removed)
-    elif replacement == original:
-        status = "already installed"
-    else:
-        assert replacement is not None
-        status = (
-            ("would repair" if present else "would install")
-            if args.dry_run
-            else ("repaired" if present else "installed")
-        )
-        if not args.dry_run:
-            _atomic_write(path, replacement)
-
-    other = (
-        "--status"
-        if blocked is not None
-        else ("--uninstall" if present and not args.uninstall else "--status")
-    )
-    doc: dict[str, object] = {
-        "agent": args.agent,
-        "path": str(path),
-        "status": status,
-        "help": [f"{PROG} setup hooks --agent {args.agent} {other}", PROG],
-    }
-    if args.agent == "codex" and not args.uninstall:
-        doc["activation"] = "Enable hooks in Codex via [features] hooks = true if disabled."
-    return doc

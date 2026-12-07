@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,7 @@ def test_opencode_status_reports_unmanaged_plugin_without_failing(
         code, doc = _run([*argv, operation], capsys)
         assert code == 0
         assert "unmanaged" in str(doc["status"])
+        assert "Remove or rename" in str(doc["help"])
         assert plugin.read_text(encoding="utf-8") == original
 
     for operation in ([], ["--uninstall"]):
@@ -55,6 +57,76 @@ def test_opencode_status_reports_unmanaged_plugin_without_failing(
         assert "unmanaged" in str(doc["error"])
         assert "--dry-run" not in str(doc["help"])
         assert plugin.read_text(encoding="utf-8") == original
+
+
+def test_hooks_help_follows_reported_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    argv = ["setup", "hooks", "--agent", "claude"]
+    install = "bustt-axi setup hooks --agent claude"
+
+    code, doc = _run([*argv, "--status"], capsys)
+    assert (code, doc["status"], doc["help"][0]) == (0, "not installed", install)
+
+    code, doc = _run([*argv, "--dry-run"], capsys)
+    assert (code, doc["status"], doc["help"][0]) == (0, "would install", install)
+
+    code, doc = _run(argv, capsys)
+    assert (code, doc["status"], doc["help"][0]) == (
+        0,
+        "installed",
+        f"{install} --uninstall",
+    )
+
+    path = tmp_path / ".claude/settings.json"
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    settings["hooks"]["SessionStart"][0]["hooks"][0]["command"] = (
+        "old-bustt # bustt-axi workspace home"
+    )
+    path.write_text(json.dumps(settings), encoding="utf-8")
+
+    code, doc = _run([*argv, "--status"], capsys)
+    assert (code, doc["status"], doc["help"][0]) == (0, "repair needed", install)
+
+    code, doc = _run(argv, capsys)
+    assert (code, doc["status"], doc["help"][0]) == (
+        0,
+        "repaired",
+        f"{install} --uninstall",
+    )
+
+    code, doc = _run([*argv, "--uninstall"], capsys)
+    assert (code, doc["status"], doc["help"][0]) == (0, "removed", install)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+@pytest.mark.parametrize(
+    ("agent", "relative_dir"),
+    [("claude", ".claude"), ("codex", ".codex"), ("opencode", ".opencode/plugins")],
+)
+def test_hook_write_failures_report_the_workspace_path(
+    agent: str,
+    relative_dir: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    argv = ["setup", "hooks", "--agent", agent]
+    assert main(argv) == 0
+    capsys.readouterr()
+
+    directory = tmp_path / relative_dir
+    directory.chmod(0o555)
+    try:
+        code = main([*argv, "--uninstall"])
+        doc = toon_format.decode(capsys.readouterr().out)
+    finally:
+        directory.chmod(0o755)
+
+    assert code == 1
+    assert f"Cannot manage {agent} integration" in str(doc["error"])
 
 
 def test_unreadable_settings_block_writes_but_not_status(

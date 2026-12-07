@@ -163,6 +163,7 @@ uv build
 ## Project Structure
 - `src/butts_cli/cli.py` – CLI parsing, fast `--version` path, AXI dispatch and error handling.
 - `src/butts_cli/axi.py` – AXI home, help, doctor, and result summary documents.
+- `src/butts_cli/hooks.py` – Opt-in workspace session hooks for Claude, Codex, and OpenCode.
 - `src/butts_cli/backend.py` – Pluggable `TranscriptionBackend` and OpenAI-compatible HTTP client.
 - `src/butts_cli/config.py` – Backend configuration resolution (flags, env, config file).
 - `src/butts_cli/media.py` – FFmpeg/ffprobe probing, mono Opus preprocessing, and chunking.
@@ -173,6 +174,7 @@ uv build
 - `src/butts_cli/output.py` – TOON output boundary, secret redaction, stderr logging.
 - `src/butts_cli/models.py` – Dataclasses, constants, and `CliError`/`ExitCode`.
 - `scripts/check_file_size.py` – Source line-count guard (warn > 500, error >= 1000).
+- `scripts/generate_skill.py` – Generates the committed agent skill from the CLI help output.
 - `tests/` – Offline pytest suite.
 
 ## License

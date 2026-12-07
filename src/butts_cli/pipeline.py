@@ -146,7 +146,7 @@ def run_transcription(
                     "segments": None,
                     "speakers": None,
                     "duration_seconds": None,
-                    "chunks": 0,
+                    "chunks": None,
                 }
             )
             continue

@@ -437,7 +437,7 @@ def test_transcribe_skip_is_a_no_op_and_fields_are_opt_in(
         assert set(doc["files"][0]) == {"input", "written", "skipped", "segments"}
         code, out, _ = _run_cli([*argv, "--fields", "chunks,speakers"], capsys)
         assert code == 0
-        assert toon_format.decode(out)["files"][0]["chunks"] == 0
+        assert toon_format.decode(out)["files"][0]["chunks"] is None
         code, _, _ = _run_cli([*argv, "--fields", "unknown"], capsys)
         assert code == 2
     prepare.assert_not_called()
