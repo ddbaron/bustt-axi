@@ -21,6 +21,28 @@ def _run_cli(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, 
     return code, captured.out, captured.err
 
 
+_AMBIENT_ENV_VARS = (
+    "BUTTS_CONFIG",
+    "BUTTS_BACKEND",
+    "BUTTS_BASE_URL",
+    "BUTTS_MODEL",
+    "BUTTS_API_KEY",
+    "BUTTS_DIARIZE",
+    "BUTTS_MAX_CHUNK_MB",
+    "BUTTS_MAX_CHUNK_SECONDS",
+    "OPENAI_API_KEY",
+    "OPENAI_API_BASE",
+    "OPENAI_AUDIO_TRANSCRIPTIONS_URL",
+)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_user_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for name in _AMBIENT_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.mark.parametrize("flag", ["--version", "-v", "-V"])
 def test_version_flags_print_bare_version(flag: str, capsys: pytest.CaptureFixture[str]) -> None:
     code, out, err = _run_cli([flag], capsys)
@@ -33,8 +55,6 @@ def test_home_view_and_help_emit_valid_toon(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("BUTTS_BACKEND", raising=False)
 
     code, out, err = _run_cli([], capsys)
     assert code == 0
@@ -61,11 +81,7 @@ def test_home_view_and_help_emit_valid_toon(
     assert "flags" in help_doc
 
 
-def test_doctor_and_unknown_flag_errors(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-
+def test_doctor_and_unknown_flag_errors(capsys: pytest.CaptureFixture[str]) -> None:
     code, out, err = _run_cli(["doctor", "--backend", "local"], capsys)
     assert code == 0
     assert err == ""
@@ -80,6 +96,22 @@ def test_doctor_and_unknown_flag_errors(
     err_doc = toon_format.decode(out_bad)
     assert "unrecognized arguments" in str(err_doc["error"])
     assert "--backend" in str(err_doc["help"])
+
+    code_limits, out_limits, _ = _run_cli(["doctor", "--max-chunk-seconds", "0"], capsys)
+    assert code_limits == 2
+    limits_doc = toon_format.decode(out_limits)
+    assert "max-chunk-seconds" in str(limits_doc["error"])
+
+
+def test_base_url_credentials_never_reach_stdout(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, err = _run_cli(
+        ["--base-url", "https://alice:hunter2@example.test/v1", "memo.webm"], capsys
+    )
+    assert code == 2
+    assert err == ""
+    assert "hunter2" not in out
+    error_doc = toon_format.decode(out)
+    assert "credentials" in str(error_doc["error"])
 
 
 @pytest.mark.parametrize(
@@ -103,13 +135,28 @@ def test_flag_validation_returns_usage_exit_code_2(
     assert "error" in doc and "help" in doc
 
 
+@pytest.mark.parametrize("api_key_flag", ["--api-key", "--api-k"])
 def test_secret_redacted_from_stdout_errors(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    api_key_flag: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     secret = "sk-super-secret-test-key-12345"
     # Trigger a missing file error whose path contains the secret
     missing = tmp_path / f"{secret}.webm"
-    code, out, err = _run_cli(["--api-key", secret, str(missing)], capsys)
+    code, out, err = _run_cli([api_key_flag, secret, str(missing)], capsys)
+    assert code == 1
+    assert err == ""
+    assert secret not in out
+    assert "[REDACTED]" in out
+
+
+def test_config_abbreviation_secret_redacted_from_stdout_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = "sk-config-secret-test-key-67890"
+    cfg_file = tmp_path / "butts.json"
+    cfg_file.write_text(json.dumps({"api_key": secret}), encoding="utf-8")
+    missing = tmp_path / f"{secret}.webm"
+    code, out, err = _run_cli(["--conf", str(cfg_file), str(missing)], capsys)
     assert code == 1
     assert err == ""
     assert secret not in out
@@ -117,9 +164,8 @@ def test_secret_redacted_from_stdout_errors(
 
 
 def test_end_to_end_local_stt_cli_run_and_verbose_on_stderr(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     media = tmp_path / "memo.webm"
     media.write_bytes(b"fake-audio")
     out_dir = tmp_path / "out"

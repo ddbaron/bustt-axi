@@ -131,7 +131,7 @@ def test_chunk_cache_reuses_and_invalidates_on_backend_change(tmp_path: Path) ->
                 segments=[Segment(speaker="SPEAKER_0", start=0.0, end=5.0, text="Hi")],
             )
 
-    local_cfg = resolve_backend_config(backend="local", environ={})
+    local_cfg = resolve_backend_config(backend="local", environ={}, home=tmp_path)
     backend = _CountingBackend(local_cfg)
     opts = cache_options(
         backend=local_cfg,
@@ -170,7 +170,9 @@ def test_chunk_cache_reuses_and_invalidates_on_backend_change(tmp_path: Path) ->
     assert backend.calls == 1
 
     # Changing model invalidates cache
-    other_cfg = resolve_backend_config(backend="local", model="other-model", environ={})
+    other_cfg = resolve_backend_config(
+        backend="local", model="other-model", environ={}, home=tmp_path
+    )
     other_opts = cache_options(
         backend=other_cfg,
         chunking="auto",

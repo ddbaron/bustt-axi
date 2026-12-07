@@ -92,10 +92,8 @@ def _apply_large_file_strategy(args: argparse.Namespace, argv: Sequence[str]) ->
         return
 
     if args.large_file_strategy == "fast":
-        if not _argv_has_flag(argv, "--preprocess-audio"):
-            args.preprocess_audio = "auto"
-        if not _argv_has_flag(argv, "--chunking"):
-            args.chunking = "auto"
+        if args.max_chunk_seconds is None:
+            args.max_chunk_seconds = 600.0
         return
 
     if args.large_file_strategy == "legacy":
@@ -115,7 +113,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return args
 
 
-def _validate_flags(args: argparse.Namespace, backend: BackendConfig) -> None:
+def _validate_flags(args: argparse.Namespace) -> None:
     from .models import PROG, usage_error
 
     if not args.inputs:
@@ -128,18 +126,6 @@ def _validate_flags(args: argparse.Namespace, backend: BackendConfig) -> None:
         raise usage_error(
             "Cannot use --overwrite and --skip-existing together.",
             "Choose either `--overwrite` or `--skip-existing`.",
-        )
-
-    if backend.max_chunk_mb <= 0:
-        raise usage_error(
-            "--max-chunk-mb must be a positive integer.",
-            "Pass a positive integer such as `--max-chunk-mb 24` or `--max-chunk-mb 15`.",
-        )
-
-    if backend.max_chunk_seconds <= 0:
-        raise usage_error(
-            "--max-chunk-seconds must be a positive number.",
-            "Pass a positive number such as `--max-chunk-seconds 1200` or `90`.",
         )
 
     if args.apply_speaker_map and not args.speaker_map:
@@ -212,7 +198,6 @@ def _resolve_backend_for_args(args: argparse.Namespace) -> BackendConfig:
         diarize=args.diarize,
         max_chunk_mb=args.max_chunk_mb,
         max_chunk_seconds=args.max_chunk_seconds,
-        large_file_strategy=args.large_file_strategy,
         config_path=args.config,
     )
 
@@ -265,7 +250,7 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
         return
 
     backend_cfg = _resolve_backend_for_args(args)
-    _validate_flags(args, backend_cfg)
+    _validate_flags(args)
 
     if args.remap_only or args.inspect_speakers:
         _validate_transcript_files(args.inputs)
@@ -324,6 +309,16 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
     output.write_document(summary, secrets=secrets)
 
 
+def _secret_inputs(raw_argv: Sequence[str]) -> tuple[str | None, Path | None]:
+    from .models import CliError
+
+    try:
+        known, _ = build_parser().parse_known_args(raw_argv)
+    except CliError:
+        return None, None
+    return known.api_key, known.config
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the CLI."""
 
@@ -334,18 +329,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     from . import config, output
     from .models import CliError, ExitCode
 
-    api_key_flag: str | None = None
-    config_flag: Path | None = None
-    for index, token in enumerate(raw_argv):
-        if token == "--api-key" and index + 1 < len(raw_argv):
-            api_key_flag = raw_argv[index + 1]
-        elif token.startswith("--api-key="):
-            api_key_flag = token.split("=", 1)[1]
-        elif token == "--config" and index + 1 < len(raw_argv):
-            config_flag = Path(raw_argv[index + 1])
-        elif token.startswith("--config="):
-            config_flag = Path(token.split("=", 1)[1])
-
+    api_key_flag, config_flag = _secret_inputs(raw_argv)
     secrets = config.effective_secrets(api_key=api_key_flag, config_path=config_flag)
     try:
         _execute(raw_argv, secrets)

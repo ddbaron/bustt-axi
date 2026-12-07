@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import urllib.parse
 from collections.abc import Mapping
@@ -53,12 +54,50 @@ def _parse_bool(value: Any, source: str) -> bool:
 def _validate_base_url(raw: str, source: str) -> str:
     value = raw.strip()
     parts = urllib.parse.urlsplit(value)
+    if "@" in value:
+        raise usage_error(
+            f"Invalid {source}: URLs must not embed credentials.",
+            "Remove the user:password@ prefix and pass the token with --api-key instead.",
+        )
     if parts.scheme.lower() not in {"http", "https"} or not parts.netloc or not parts.hostname:
         raise usage_error(
             f"Invalid {source}: {value!r} must be an http:// or https:// URL with a host.",
             f"Pass e.g. `--base-url {LOCAL_DEFAULT_BASE_URL}` or unset the override.",
         )
     return value.rstrip("/")
+
+
+def _parse_number(value: Any, *, source: str, noun: str, hint: str) -> float:
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise usage_error(f"{source} must be a {noun}.", hint) from exc
+    if not math.isfinite(number):
+        raise usage_error(f"{source} must be a {noun}.", hint)
+    return number
+
+
+def _positive_int(value: Any, *, source: str, hint: str) -> int:
+    number = _parse_number(value, source=source, noun="positive integer", hint=hint)
+    if not number.is_integer() or number <= 0:
+        raise usage_error(f"{source} must be a positive integer.", hint)
+    return int(number)
+
+
+def _positive_float(value: Any, *, source: str, hint: str) -> float:
+    number = _parse_number(value, source=source, noun="positive number", hint=hint)
+    if number <= 0:
+        raise usage_error(f"{source} must be a positive number.", hint)
+    return number
+
+
+def _non_negative_float(value: Any, *, source: str, hint: str) -> float:
+    number = _parse_number(value, source=source, noun="non-negative number", hint=hint)
+    if number < 0:
+        raise usage_error(f"{source} must be a non-negative number.", hint)
+    return number
 
 
 def _is_openai_host(url: str) -> bool:
@@ -126,7 +165,6 @@ def resolve_backend_config(
     diarize: bool | None = None,
     max_chunk_mb: int | None = None,
     max_chunk_seconds: float | None = None,
-    large_file_strategy: str = "quality",
     config_path: Path | None = None,
     environ: Mapping[str, str] | None = None,
     home: Path | None = None,
@@ -203,13 +241,11 @@ def resolve_backend_config(
 
     # Cost rate resolution
     if "rate_per_minute_usd" in cfg and cfg["rate_per_minute_usd"] is not None:
-        try:
-            rate = float(cfg["rate_per_minute_usd"])
-        except (TypeError, ValueError) as exc:
-            raise usage_error(
-                "config.rate_per_minute_usd must be a non-negative number.",
-                f"Fix rate_per_minute_usd in {loaded_config_path}.",
-            ) from exc
+        rate = _non_negative_float(
+            cfg["rate_per_minute_usd"],
+            source="config.rate_per_minute_usd",
+            hint=f"Fix rate_per_minute_usd in {loaded_config_path}.",
+        )
     else:
         rate = OPENAI_RATE_PER_MINUTE_USD if uses_openai_host else 0.0
 
@@ -220,36 +256,46 @@ def resolve_backend_config(
     )
 
     if max_chunk_mb is not None:
-        resolved_mb = max_chunk_mb
+        resolved_mb = _positive_int(
+            max_chunk_mb,
+            source="--max-chunk-mb",
+            hint="Pass a positive integer such as `--max-chunk-mb 24`.",
+        )
     elif env.get("BUTTS_MAX_CHUNK_MB", "").strip():
-        try:
-            resolved_mb = int(env["BUTTS_MAX_CHUNK_MB"])
-        except ValueError as exc:
-            raise usage_error(
-                "BUTTS_MAX_CHUNK_MB must be a positive integer.",
-                "Set BUTTS_MAX_CHUNK_MB to an integer such as 15 or 24.",
-            ) from exc
+        resolved_mb = _positive_int(
+            env["BUTTS_MAX_CHUNK_MB"],
+            source="BUTTS_MAX_CHUNK_MB",
+            hint="Set BUTTS_MAX_CHUNK_MB to an integer such as 15 or 24.",
+        )
     elif "max_chunk_mb" in cfg and cfg["max_chunk_mb"] is not None:
-        resolved_mb = int(cfg["max_chunk_mb"])
+        resolved_mb = _positive_int(
+            cfg["max_chunk_mb"],
+            source=f"max_chunk_mb in {loaded_config_path}",
+            hint=f"Fix max_chunk_mb in {loaded_config_path}.",
+        )
     else:
         resolved_mb = default_mb
 
     if max_chunk_seconds is not None:
-        resolved_seconds = max_chunk_seconds
+        resolved_seconds = _positive_float(
+            max_chunk_seconds,
+            source="--max-chunk-seconds",
+            hint="Pass a positive number such as `--max-chunk-seconds 1200`.",
+        )
     elif env.get("BUTTS_MAX_CHUNK_SECONDS", "").strip():
-        try:
-            resolved_seconds = float(env["BUTTS_MAX_CHUNK_SECONDS"])
-        except ValueError as exc:
-            raise usage_error(
-                "BUTTS_MAX_CHUNK_SECONDS must be a positive number.",
-                "Set BUTTS_MAX_CHUNK_SECONDS to a number such as 90 or 1200.",
-            ) from exc
+        resolved_seconds = _positive_float(
+            env["BUTTS_MAX_CHUNK_SECONDS"],
+            source="BUTTS_MAX_CHUNK_SECONDS",
+            hint="Set BUTTS_MAX_CHUNK_SECONDS to a number such as 90 or 1200.",
+        )
     elif "max_chunk_seconds" in cfg and cfg["max_chunk_seconds"] is not None:
-        resolved_seconds = float(cfg["max_chunk_seconds"])
+        resolved_seconds = _positive_float(
+            cfg["max_chunk_seconds"],
+            source=f"max_chunk_seconds in {loaded_config_path}",
+            hint=f"Fix max_chunk_seconds in {loaded_config_path}.",
+        )
     else:
         resolved_seconds = default_seconds
-        if large_file_strategy == "fast":
-            resolved_seconds = min(resolved_seconds, 600.0)
 
     return BackendConfig(
         name=raw_backend,

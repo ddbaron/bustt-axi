@@ -46,7 +46,7 @@ This document orients any agentic contributor who touches this repo. It captures
 - **Tests:** offline Pytest suite under `tests/`:
   ```bash
   uv run pytest
-  uv run pytest tests/test_cli.py::test_some_case
+  uv run pytest tests/test_cli_and_axi.py::test_version_flags_print_bare_version
   ```
 - **Type checking (optional for larger changes):**
   ```bash
@@ -120,8 +120,7 @@ uv run butts transcripts/recording.json --inspect-speakers
 
 ## 6. CONTRIBUTION WORKFLOW
 - Prefer `uv` over `pip`/`pipx` (repo owners requested this). When documenting steps or scripts, use `uv` commands.
-- Follow the implementation checklist in `plan.md`; if you add new phases, extend that file.
-- Manual verification is still required (until automated tests land). Record any new sample clips in `samples/` and keep outputs in `transcripts/` (already gitignored).
+- Record any new sample clips in `samples/` and keep outputs in `transcripts/` (already gitignored).
 - Do **not** commit secrets or large media; `.webm` fixtures should remain lightweight.
 
 ## 7. KNOWN LIMITATIONS & MANUAL CHECKS

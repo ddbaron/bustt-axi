@@ -17,6 +17,7 @@ from butts_cli.models import (
     UNLABELLED_SPEAKER,
     ChunkInfo,
     CliError,
+    ExitCode,
 )
 
 
@@ -31,8 +32,8 @@ def _mock_response(
     return resp
 
 
-def test_config_defaults_to_openai_and_supports_local_preset() -> None:
-    openai_cfg = resolve_backend_config(environ={})
+def test_config_defaults_to_openai_and_supports_local_preset(tmp_path: Path) -> None:
+    openai_cfg = resolve_backend_config(environ={}, home=tmp_path)
     assert openai_cfg.name == "openai"
     assert openai_cfg.model == DEFAULT_TRANSCRIPTION_MODEL
     assert openai_cfg.diarize is True
@@ -41,7 +42,7 @@ def test_config_defaults_to_openai_and_supports_local_preset() -> None:
     assert openai_cfg.max_chunk_seconds == 1200.0
     assert openai_cfg.rate_per_minute_usd == 0.006
 
-    local_cfg = resolve_backend_config(backend="local", environ={})
+    local_cfg = resolve_backend_config(backend="local", environ={}, home=tmp_path)
     assert local_cfg.name == "local"
     assert local_cfg.base_url == LOCAL_DEFAULT_BASE_URL
     assert local_cfg.transcriptions_url == f"{LOCAL_DEFAULT_BASE_URL}/audio/transcriptions"
@@ -96,7 +97,7 @@ def test_local_stt_backend_sends_verbose_json_without_auth_and_labels_speaker_0(
     chunk_file.write_bytes(b"fake-opus")
     chunk = ChunkInfo(path=chunk_file, start=0.0, end=4.0)
 
-    cfg = resolve_backend_config(backend="local", environ={})
+    cfg = resolve_backend_config(backend="local", environ={}, home=tmp_path)
     backend = OpenAICompatibleBackend(cfg)
 
     parakeet_payload = {
@@ -134,6 +135,7 @@ def test_future_local_diarized_endpoint_plugs_in_without_cli_changes(tmp_path: P
         model="parakeet-diarize-v1",
         diarize=True,
         environ={},
+        home=tmp_path,
     )
     assert cfg.require_api_key is False
     assert cfg.rate_per_minute_usd == 0.0
@@ -170,6 +172,7 @@ def test_diarized_400_error_suggests_no_diarize_and_retries_503(tmp_path: Path) 
         model=LOCAL_DEFAULT_MODEL,
         diarize=True,
         environ={},
+        home=tmp_path,
     )
     backend = OpenAICompatibleBackend(cfg, max_attempts=2)
 
@@ -192,6 +195,88 @@ def test_diarized_400_error_suggests_no_diarize_and_retries_503(tmp_path: Path) 
     ):
         recovered = backend.transcribe(chunk)
     assert len(recovered.segments) == 1
+
+
+def test_config_numeric_settings_are_usage_errors_naming_the_source(tmp_path: Path) -> None:
+    cases = [
+        ({"max_chunk_seconds": "90s"}, "max_chunk_seconds"),
+        ({"max_chunk_mb": "many"}, "max_chunk_mb"),
+        ({"max_chunk_mb": 0}, "max_chunk_mb"),
+        ({"max_chunk_seconds": -5}, "max_chunk_seconds"),
+        ({"rate_per_minute_usd": -0.006}, "rate_per_minute_usd"),
+    ]
+    cfg_file = tmp_path / "config.json"
+    for payload, field in cases:
+        cfg_file.write_text(json.dumps(payload), encoding="utf-8")
+        with pytest.raises(CliError) as exc_info:
+            resolve_backend_config(config_path=cfg_file, environ={})
+        error = exc_info.value
+        assert error.exit_code == ExitCode.USAGE
+        assert field in error.message
+        assert str(cfg_file) in f"{error.message} {error.help_line}"
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"BUTTS_MAX_CHUNK_MB": "zero"},
+        {"BUTTS_MAX_CHUNK_MB": "0"},
+        {"BUTTS_MAX_CHUNK_SECONDS": "90s"},
+        {"BUTTS_MAX_CHUNK_SECONDS": "-1"},
+    ],
+)
+def test_env_chunk_limits_are_validated_during_resolution(
+    tmp_path: Path, env: dict[str, str]
+) -> None:
+    with pytest.raises(CliError) as exc_info:
+        resolve_backend_config(environ=env, home=tmp_path)
+    assert exc_info.value.exit_code == ExitCode.USAGE
+    assert next(iter(env)) in exc_info.value.message
+
+
+def test_fast_large_file_preset_wins_over_env_but_not_explicit_flag(tmp_path: Path) -> None:
+    from butts_cli.cli import parse_args
+
+    environ = {"BUTTS_MAX_CHUNK_SECONDS": "1200"}
+    preset = parse_args(["--large-file-strategy", "fast", "meeting.webm"])
+    preset_cfg = resolve_backend_config(
+        max_chunk_seconds=preset.max_chunk_seconds, environ=environ, home=tmp_path
+    )
+    assert preset_cfg.max_chunk_seconds == 600.0
+
+    explicit = parse_args(
+        ["--large-file-strategy", "fast", "--max-chunk-seconds", "1200", "meeting.webm"]
+    )
+    explicit_cfg = resolve_backend_config(
+        max_chunk_seconds=explicit.max_chunk_seconds, environ=environ, home=tmp_path
+    )
+    assert explicit_cfg.max_chunk_seconds == 1200.0
+
+    abbreviated = parse_args(
+        ["--large-file-strategy", "fast", "--max-chunk-sec", "1200", "meeting.webm"]
+    )
+    abbreviated_cfg = resolve_backend_config(
+        max_chunk_seconds=abbreviated.max_chunk_seconds, environ=environ, home=tmp_path
+    )
+    assert abbreviated_cfg.max_chunk_seconds == 1200.0
+
+
+def test_base_url_credentials_are_rejected_without_echoing_them(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "config.json"
+    cfg_file.write_text(
+        json.dumps({"base_url": "https://alice:hunter2@example.test/v1"}), encoding="utf-8"
+    )
+    for kwargs in (
+        {"base_url": "https://alice:hunter2@example.test/v1"},
+        {"config_path": cfg_file},
+    ):
+        with pytest.raises(CliError) as exc_info:
+            resolve_backend_config(environ={}, home=tmp_path, **kwargs)
+        error = exc_info.value
+        rendered = f"{error.message} {error.help_line}"
+        assert error.exit_code == ExitCode.USAGE
+        assert "credentials" in rendered
+        assert "hunter2" not in rendered
 
 
 def test_parse_segments_text_fallback_when_unlabelled() -> None:
