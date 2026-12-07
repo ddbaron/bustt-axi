@@ -15,7 +15,6 @@ from .models import (
     BackendConfig,
     ChunkInfo,
     ChunkTranscript,
-    CliError,
     Segment,
 )
 from .output import log_verbose
@@ -183,10 +182,7 @@ def load_cached_chunk(
         log_verbose(verbose, f"[butts] Cache miss for {chunk.path.name}: metadata changed.")
         return None
 
-    try:
-        segments = _parse_cached_segments(payload.get("segments"))
-    except CliError:
-        segments = None
+    segments = _parse_cached_segments(payload.get("segments"))
 
     if segments is None:
         log_verbose(verbose, f"[butts] Cache miss for {chunk.path.name}: malformed segments.")

@@ -14,6 +14,8 @@ from .models import (
     DEFAULT_MAX_CHUNK_MB,
     DEFAULT_MAX_CHUNK_SECONDS,
     DEFAULT_TRANSCRIPTION_MODEL,
+    FAST_MAX_CHUNK_SECONDS,
+    LOCAL_DEFAULT_BASE_URL,
     LOCAL_DEFAULT_MAX_CHUNK_MB,
     LOCAL_DEFAULT_MAX_CHUNK_SECONDS,
     LOCAL_DEFAULT_MODEL,
@@ -61,7 +63,7 @@ def _validate_base_url(raw: str, source: str) -> str:
     if parts.scheme.lower() not in {"http", "https"} or not parts.netloc or not parts.hostname:
         raise usage_error(
             f"Invalid {source}: {value!r} must be an http:// or https:// URL with a host.",
-            "Pass e.g. `--base-url http://localhost:8080/v1` or unset the override.",
+            f"Pass e.g. `--base-url {LOCAL_DEFAULT_BASE_URL}` or unset the override.",
         )
     return value.rstrip("/")
 
@@ -164,6 +166,7 @@ def resolve_backend_config(
     diarize: bool | None = None,
     max_chunk_mb: int | None = None,
     max_chunk_seconds: float | None = None,
+    large_file_strategy: str = "quality",
     config_path: Path | None = None,
     environ: Mapping[str, str] | None = None,
     home: Path | None = None,
@@ -199,19 +202,13 @@ def resolve_backend_config(
     if explicit_url:
         resolved_base = _validate_base_url(explicit_url, "base URL")
         transcriptions_url = _build_transcriptions_url(resolved_base)
-    elif is_local_preset:
-        raise usage_error(
-            "--backend local requires an explicit base URL.",
-            "Pass `--base-url http://localhost:8080/v1`, set BUTTS_BASE_URL or "
-            "OPENAI_API_BASE, or add `base_url` to ~/.config/butts/config.json.",
-        )
-    elif direct_transcriptions_url:
+    elif not is_local_preset and direct_transcriptions_url:
         transcriptions_url = _validate_base_url(
             direct_transcriptions_url, "OPENAI_AUDIO_TRANSCRIPTIONS_URL"
         )
         resolved_base = transcriptions_url.removesuffix("/audio/transcriptions")
     else:
-        resolved_base = OPENAI_DEFAULT_BASE_URL
+        resolved_base = LOCAL_DEFAULT_BASE_URL if is_local_preset else OPENAI_DEFAULT_BASE_URL
         transcriptions_url = _build_transcriptions_url(resolved_base)
 
     uses_openai_host = _is_openai_host(transcriptions_url)
@@ -295,6 +292,8 @@ def resolve_backend_config(
             source="--max-chunk-seconds",
             hint="Pass a positive number such as `--max-chunk-seconds 1200`.",
         )
+    elif large_file_strategy == "fast":
+        resolved_seconds = min(default_seconds, FAST_MAX_CHUNK_SECONDS)
     elif env.get("BUTTS_MAX_CHUNK_SECONDS", "").strip():
         resolved_seconds = _positive_float(
             env["BUTTS_MAX_CHUNK_SECONDS"],

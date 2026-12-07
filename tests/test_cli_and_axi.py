@@ -14,7 +14,7 @@ from butts_cli import __version__
 from butts_cli.cli import main
 from butts_cli.models import ChunkInfo, ChunkPlan
 
-LOCAL_URL = "http://localhost:8080/v1"
+LOCAL_URL = "http://127.0.0.1:8080/v1"
 
 
 def _run_cli(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]:
@@ -84,13 +84,13 @@ def test_home_view_and_help_emit_valid_toon(
 
 
 def test_doctor_and_unknown_flag_errors(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out, err = _run_cli(
-        ["doctor", "--backend", "local", "--base-url", LOCAL_URL], capsys
-    )
+    code, out, err = _run_cli(["doctor", "--backend", "local"], capsys)
     assert code == 0
     assert err == ""
     doc = toon_format.decode(out)
     assert doc["backend"] == "local"
+    assert doc["base_url"] == LOCAL_URL
+    assert doc["transcriptions_url"] == f"{LOCAL_URL}/audio/transcriptions"
     assert doc["diarize"] is False
     assert doc["rate_per_minute_usd"] == 0
 
@@ -107,13 +107,18 @@ def test_doctor_and_unknown_flag_errors(capsys: pytest.CaptureFixture[str]) -> N
     assert "max-chunk-seconds" in str(limits_doc["error"])
 
 
-def test_local_backend_requires_base_url(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out, err = _run_cli(["--backend", "local", "memo.webm"], capsys)
-    assert code == 2
-    assert err == ""
-    error_doc = toon_format.decode(out)
-    assert "base URL" in str(error_doc["error"])
-    assert "--base-url" in str(error_doc["help"])
+def test_fast_preset_clamps_to_backend_chunk_limit(capsys: pytest.CaptureFixture[str]) -> None:
+    code_local, out_local, _ = _run_cli(
+        ["doctor", "--backend", "local", "--large-file-strategy", "fast"], capsys
+    )
+    assert code_local == 0
+    assert toon_format.decode(out_local)["max_chunk_seconds"] == 90
+
+    code_openai, out_openai, _ = _run_cli(
+        ["doctor", "--large-file-strategy", "fast"], capsys
+    )
+    assert code_openai == 0
+    assert toon_format.decode(out_openai)["max_chunk_seconds"] == 600
 
 
 def test_base_url_credentials_never_reach_stdout(capsys: pytest.CaptureFixture[str]) -> None:

@@ -88,19 +88,13 @@ def _argv_has_flag(argv: Sequence[str], flag: str) -> bool:
 
 
 def _apply_large_file_strategy(args: argparse.Namespace, argv: Sequence[str]) -> None:
-    if args.large_file_strategy == "quality":
+    if args.large_file_strategy != "legacy":
         return
 
-    if args.large_file_strategy == "fast":
-        if args.max_chunk_seconds is None:
-            args.max_chunk_seconds = 600.0
-        return
-
-    if args.large_file_strategy == "legacy":
-        if not _argv_has_flag(argv, "--preprocess-audio"):
-            args.preprocess_audio = "never"
-        if not _argv_has_flag(argv, "--chunking"):
-            args.chunking = "auto"
+    if not _argv_has_flag(argv, "--preprocess-audio"):
+        args.preprocess_audio = "never"
+    if not _argv_has_flag(argv, "--chunking"):
+        args.chunking = "auto"
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -198,6 +192,7 @@ def _resolve_backend_for_args(args: argparse.Namespace) -> BackendConfig:
         diarize=args.diarize,
         max_chunk_mb=args.max_chunk_mb,
         max_chunk_seconds=args.max_chunk_seconds,
+        large_file_strategy=args.large_file_strategy,
         config_path=args.config,
     )
 

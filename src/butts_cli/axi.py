@@ -13,6 +13,7 @@ from .models import (
     DEFAULT_MAX_CHUNK_MB,
     DEFAULT_MAX_CHUNK_SECONDS,
     DEFAULT_TRANSCRIPTION_MODEL,
+    LOCAL_DEFAULT_BASE_URL,
     LOCAL_DEFAULT_MAX_CHUNK_MB,
     LOCAL_DEFAULT_MAX_CHUNK_SECONDS,
     LOCAL_DEFAULT_MODEL,
@@ -94,10 +95,7 @@ def home_document(backend: BackendConfig, cwd: Path | None = None) -> dict[str, 
             f"{PROG} <file.webm> --out transcripts --format json+txt "
             "-- transcribe with default backend"
         ),
-        (
-            f"{PROG} <file.webm> --backend local --base-url http://localhost:8080/v1 "
-            "--out transcripts -- transcribe with local STT"
-        ),
+        f"{PROG} <file.webm> --backend local --out transcripts -- transcribe with local STT",
         f"{PROG} <transcript.json> --inspect-speakers -- inspect speaker labels by chunk",
         f"{PROG} doctor -- check backend, credentials, and ffmpeg availability",
         f"{PROG} --help -- show all flags, defaults, and config options",
@@ -131,7 +129,7 @@ def help_document() -> dict[str, object]:
             "--backend {openai,local}: backend preset (default: openai)",
             (
                 "--base-url URL: OpenAI-compatible API base URL "
-                "(required with --backend local; e.g. http://localhost:8080/v1)"
+                f"(local default: {LOCAL_DEFAULT_BASE_URL})"
             ),
             (
                 f"--model MODEL: transcription model (openai: {DEFAULT_TRANSCRIPTION_MODEL}; "
@@ -172,12 +170,9 @@ def help_document() -> dict[str, object]:
         ],
         "examples": [
             f"{PROG} meeting.webm --out transcripts --format json+txt",
+            f"{PROG} memo.mp4 --backend local --out transcripts",
             (
-                f"{PROG} memo.mp4 --backend local --base-url http://localhost:8080/v1 "
-                "--out transcripts"
-            ),
-            (
-                f"{PROG} memo.mp4 --base-url http://localhost:8080/v1 "
+                f"{PROG} memo.mp4 --base-url {LOCAL_DEFAULT_BASE_URL} "
                 f"--model {LOCAL_DEFAULT_MODEL} --no-diarize"
             ),
             f"{PROG} transcripts/meeting.json --inspect-speakers",
@@ -200,7 +195,7 @@ def doctor_help_document() -> dict[str, object]:
         ),
         "examples": [
             f"{PROG} doctor",
-            f"{PROG} doctor --backend local --base-url http://localhost:8080/v1",
+            f"{PROG} doctor --backend local",
         ],
     }
 

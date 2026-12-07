@@ -19,7 +19,7 @@ from butts_cli.models import (
     ExitCode,
 )
 
-LOCAL_URL = "http://localhost:8080/v1"
+LOCAL_URL = "http://127.0.0.1:8080/v1"
 
 
 def _mock_response(
@@ -43,9 +43,7 @@ def test_config_defaults_to_openai_and_supports_local_preset(tmp_path: Path) -> 
     assert openai_cfg.max_chunk_seconds == 1200.0
     assert openai_cfg.rate_per_minute_usd == 0.006
 
-    local_cfg = resolve_backend_config(
-        backend="local", base_url=LOCAL_URL, environ={}, home=tmp_path
-    )
+    local_cfg = resolve_backend_config(backend="local", environ={}, home=tmp_path)
     assert local_cfg.name == "local"
     assert local_cfg.base_url == LOCAL_URL
     assert local_cfg.transcriptions_url == f"{LOCAL_URL}/audio/transcriptions"
@@ -55,16 +53,6 @@ def test_config_defaults_to_openai_and_supports_local_preset(tmp_path: Path) -> 
     assert local_cfg.max_chunk_mb == 15
     assert local_cfg.max_chunk_seconds == 90.0
     assert local_cfg.rate_per_minute_usd == 0.0
-
-
-def test_local_backend_requires_base_url(tmp_path: Path) -> None:
-    with pytest.raises(CliError) as exc_info:
-        resolve_backend_config(backend="local", environ={}, home=tmp_path)
-    error = exc_info.value
-    assert error.exit_code == ExitCode.USAGE
-    assert "--base-url" in error.help_line
-    assert "BUTTS_BASE_URL" in error.help_line
-    assert "config.json" in error.help_line
 
 
 def test_config_precedence_flags_over_env_over_file(tmp_path: Path) -> None:
@@ -260,7 +248,10 @@ def test_fast_large_file_preset_wins_over_env_but_not_explicit_flag(tmp_path: Pa
     environ = {"BUTTS_MAX_CHUNK_SECONDS": "1200"}
     preset = parse_args(["--large-file-strategy", "fast", "meeting.webm"])
     preset_cfg = resolve_backend_config(
-        max_chunk_seconds=preset.max_chunk_seconds, environ=environ, home=tmp_path
+        max_chunk_seconds=preset.max_chunk_seconds,
+        large_file_strategy=preset.large_file_strategy,
+        environ=environ,
+        home=tmp_path,
     )
     assert preset_cfg.max_chunk_seconds == 600.0
 
@@ -268,7 +259,10 @@ def test_fast_large_file_preset_wins_over_env_but_not_explicit_flag(tmp_path: Pa
         ["--large-file-strategy", "fast", "--max-chunk-seconds", "1200", "meeting.webm"]
     )
     explicit_cfg = resolve_backend_config(
-        max_chunk_seconds=explicit.max_chunk_seconds, environ=environ, home=tmp_path
+        max_chunk_seconds=explicit.max_chunk_seconds,
+        large_file_strategy=explicit.large_file_strategy,
+        environ=environ,
+        home=tmp_path,
     )
     assert explicit_cfg.max_chunk_seconds == 1200.0
 
@@ -276,9 +270,44 @@ def test_fast_large_file_preset_wins_over_env_but_not_explicit_flag(tmp_path: Pa
         ["--large-file-strategy", "fast", "--max-chunk-sec", "1200", "meeting.webm"]
     )
     abbreviated_cfg = resolve_backend_config(
-        max_chunk_seconds=abbreviated.max_chunk_seconds, environ=environ, home=tmp_path
+        max_chunk_seconds=abbreviated.max_chunk_seconds,
+        large_file_strategy=abbreviated.large_file_strategy,
+        environ=environ,
+        home=tmp_path,
     )
     assert abbreviated_cfg.max_chunk_seconds == 1200.0
+
+    local_preset = parse_args(
+        ["--backend", "local", "--large-file-strategy", "fast", "meeting.webm"]
+    )
+    local_preset_cfg = resolve_backend_config(
+        backend=local_preset.backend,
+        max_chunk_seconds=local_preset.max_chunk_seconds,
+        large_file_strategy=local_preset.large_file_strategy,
+        environ=environ,
+        home=tmp_path,
+    )
+    assert local_preset_cfg.max_chunk_seconds == 90.0
+
+    local_explicit = parse_args(
+        [
+            "--backend",
+            "local",
+            "--large-file-strategy",
+            "fast",
+            "--max-chunk-seconds",
+            "300",
+            "meeting.webm",
+        ]
+    )
+    local_explicit_cfg = resolve_backend_config(
+        backend=local_explicit.backend,
+        max_chunk_seconds=local_explicit.max_chunk_seconds,
+        large_file_strategy=local_explicit.large_file_strategy,
+        environ=environ,
+        home=tmp_path,
+    )
+    assert local_explicit_cfg.max_chunk_seconds == 300.0
 
 
 def test_base_url_credentials_are_rejected_without_echoing_them(tmp_path: Path) -> None:

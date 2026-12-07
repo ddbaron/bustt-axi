@@ -33,18 +33,16 @@ OPENAI_API_KEY=sk-your-key \
 uv run butts path/to/video.mp4 --out transcripts --format json+txt --verbose
 
 # Transcribe with local OpenAI-compatible STT (no API key, $0 cost)
-uv run butts path/to/memo.mp4 --backend local --base-url http://localhost:8080/v1 \
-  --out transcripts --format json+txt
+uv run butts path/to/memo.mp4 --backend local --out transcripts --format json+txt
 ```
 
 ## Local Speech-to-Text Configuration
 `butts` supports self-hosted OpenAI-compatible `/v1/audio/transcriptions` endpoints via flags, environment variables, or `~/.config/butts/config.json` (precedence: flags > env > config > defaults).
 
-The `--backend local` preset selects a local OpenAI-compatible endpoint (model `tdt-0.6b-v3-f16`, no API key, `verbose_json` with single unlabelled speaker `SPEAKER_0`, chunk limits `15 MiB` / `90 s`, and `$0.00/min` pricing metadata). It requires a base URL via `--base-url`, `BUTTS_BASE_URL` (or `OPENAI_API_BASE`), or `base_url` in the config file:
+The `--backend local` preset targets `http://127.0.0.1:8080/v1` (model `tdt-0.6b-v3-f16`, no API key, `verbose_json` with single unlabelled speaker `SPEAKER_0`, chunk limits `15 MiB` / `90 s`, and `$0.00/min` pricing metadata). Override the endpoint with `--base-url`, `BUTTS_BASE_URL` (or `OPENAI_API_BASE`), or `base_url` in the config file:
 
 ```bash
-uv run butts recording.webm --backend local --base-url http://localhost:8080/v1 \
-  --out transcripts
+uv run butts recording.webm --backend local --out transcripts
 ```
 
 Ambient `OPENAI_API_KEY` is only sent to `api.openai.com`. For a secured local endpoint, pass an explicit key with `--api-key` or `BUTTS_API_KEY`, or configure `api_key` together with the non-OpenAI `backend` / `base_url` in the config file.
@@ -53,7 +51,7 @@ For a custom endpoint or a future local speaker-labelling endpoint that supports
 
 ```bash
 uv run butts recording.webm \
-  --base-url http://localhost:8080/v1 \
+  --base-url http://127.0.0.1:8081/v1 \
   --model my-diarizer-model \
   --diarize
 ```
@@ -62,7 +60,7 @@ Optional `~/.config/butts/config.json` (or `--config <path>` / `BUTTS_CONFIG`):
 ```json
 {
   "backend": "local",
-  "base_url": "http://localhost:8080/v1",
+  "base_url": "http://127.0.0.1:8080/v1",
   "model": "tdt-0.6b-v3-f16",
   "diarize": false,
   "max_chunk_mb": 15,

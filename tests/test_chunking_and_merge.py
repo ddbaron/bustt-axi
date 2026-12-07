@@ -14,7 +14,7 @@ from butts_cli.media import chunk_file, chunk_reasons, should_chunk
 from butts_cli.models import ChunkInfo, ChunkTranscript, CliError, Segment
 from butts_cli.transcript import detect_language, merge_chunk_segments
 
-LOCAL_URL = "http://localhost:8080/v1"
+LOCAL_URL = "http://127.0.0.1:8080/v1"
 
 
 def test_chunk_reasons_and_should_chunk(tmp_path: Path) -> None:
