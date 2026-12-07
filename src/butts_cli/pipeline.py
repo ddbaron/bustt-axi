@@ -130,7 +130,7 @@ def run_transcription(
             merged_segments = apply_speaker_map_to_segments(merged_segments, speaker_map)
 
         language = detect_language(chunks)
-        duration_seconds = merged_segments[-1].end if merged_segments else 0.0
+        duration_seconds = max((segment.end for segment in merged_segments), default=0.0)
         total_duration_seconds += duration_seconds
 
         outputs = build_output_paths(out_dir, file_path)

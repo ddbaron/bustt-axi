@@ -132,6 +132,41 @@ def test_remap_existing_transcripts_preserves_model_and_pricing(tmp_path: Path) 
     assert len(skipped[0]["skipped"]) == 2
 
 
+def test_remap_duration_fallback_uses_max_segment_end(tmp_path: Path) -> None:
+    transcript = tmp_path / "call.json"
+    transcript.write_text(
+        json.dumps(
+            {
+                "file": "call.webm",
+                "language": "en",
+                "segments": [
+                    {"speaker": "A", "start": 25.0, "end": 30.0, "text": "Earlier"},
+                    {"speaker": "B", "start": 28.6, "end": 29.9, "text": "Overlap"},
+                ],
+                "pricing": {"rate_per_minute_usd": 0.0},
+            }
+        ),
+        encoding="utf-8",
+    )
+    map_file = tmp_path / "map.json"
+    map_file.write_text(json.dumps({"A": "Alice"}), encoding="utf-8")
+    speaker_map = load_speaker_map(map_file)
+    out_dir = tmp_path / "out"
+
+    remap_existing_transcripts(
+        [transcript],
+        out_dir,
+        "json",
+        speaker_map,
+        overwrite=False,
+        skip_existing=False,
+        verbose=False,
+    )
+
+    remapped = json.loads((out_dir / "call.json").read_text(encoding="utf-8"))
+    assert remapped["duration_seconds"] == 30.0
+
+
 @pytest.mark.parametrize(
     ("overrides", "field"),
     [

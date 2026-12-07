@@ -46,6 +46,13 @@ def parse_segments(
 ) -> list[Segment]:
     """Normalize segments from a diarized_json or verbose_json response."""
 
+    raw_text = payload.get("text")
+    if raw_text is not None and not isinstance(raw_text, str):
+        raise failure(
+            "Malformed transcription response text: expected a string or null.",
+            "Verify the endpoint response matches diarized_json or verbose_json.",
+        )
+
     raw_segments = payload.get("segments")
     if isinstance(raw_segments, list) and raw_segments:
         segments: list[Segment] = []
@@ -63,7 +70,7 @@ def parse_segments(
                     speaker = default_speaker
                 else:
                     speaker = str(raw_speaker_field)
-                text = str(segment.get("text") or "").strip()
+                text_value = segment.get("text")
                 raw_speaker_value = segment.get("raw_speaker")
                 chunk_index_value = segment.get("chunk_index")
             except (KeyError, TypeError, ValueError) as exc:
@@ -71,6 +78,13 @@ def parse_segments(
                     f"Malformed segment at index {index} in transcription response.",
                     "Verify the endpoint response matches diarized_json or verbose_json.",
                 ) from exc
+
+            if text_value is not None and not isinstance(text_value, str):
+                raise failure(
+                    f"Malformed text at segment index {index}: expected string or null.",
+                    "Verify the endpoint response matches diarized_json or verbose_json.",
+                )
+            text = (text_value or "").strip()
 
             start = parse_non_negative_number(
                 segment.get("start"),
@@ -117,7 +131,12 @@ def parse_segments(
         return segments
 
     if default_speaker is not None:
-        fallback_text = str(payload.get("text") or "").strip()
+        if not isinstance(raw_segments, list) and "text" not in payload:
+            raise failure(
+                "Transcription API response missing 'segments' or 'text'.",
+                "Verify the configured model and endpoint support the requested response_format.",
+            )
+        fallback_text = (raw_text or "").strip()
         if not fallback_text:
             return []
         duration = parse_non_negative_number(

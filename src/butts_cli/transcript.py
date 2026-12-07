@@ -81,6 +81,7 @@ def merge_chunk_segments(chunks: Sequence[ChunkTranscript]) -> list[Segment]:
 
         merged.append(segment)
 
+    merged.sort(key=lambda seg: seg.start)
     return merged
 
 
@@ -195,7 +196,7 @@ def remap_existing_transcripts(
         duration_seconds = parse_non_negative_number(
             data.get("duration_seconds"),
             "duration_seconds",
-            default=remapped_segments[-1].end if remapped_segments else 0.0,
+            default=max((segment.end for segment in remapped_segments), default=0.0),
             hint=f"Fix duration_seconds in {transcript_path} or re-transcribe the file.",
         )
         language_value = data.get("language")

@@ -12,7 +12,8 @@ from butts_cli.backend import transcribe_chunk_cached
 from butts_cli.cache import cache_options, load_cached_chunk
 from butts_cli.config import resolve_backend_config
 from butts_cli.media import chunk_file, chunk_reasons, should_chunk
-from butts_cli.models import ChunkInfo, ChunkTranscript, CliError, Segment
+from butts_cli.models import ChunkInfo, ChunkPlan, ChunkTranscript, CliError, Segment
+from butts_cli.pipeline import run_transcription
 from butts_cli.transcript import detect_language, merge_chunk_segments
 
 LOCAL_URL = "http://127.0.0.1:8080/v1"
@@ -191,6 +192,84 @@ def test_merge_chunk_segments_keeps_covered_non_redundant_text(tmp_path: Path) -
         "wait",
     ]
     assert all(segment.start <= segment.end for segment in merged)
+
+
+def test_merge_chunk_segments_orders_output_by_start(tmp_path: Path) -> None:
+    c0 = ChunkInfo(path=tmp_path / "c0.webm", start=0.0, end=8.0)
+    c1 = ChunkInfo(path=tmp_path / "c1.webm", start=5.0, end=20.0)
+    t0 = ChunkTranscript(
+        chunk=c0,
+        segments=[Segment(speaker="A", start=0.0, end=8.0, text="intro")],
+    )
+    t1 = ChunkTranscript(
+        chunk=c1,
+        segments=[
+            Segment(speaker="A", start=0.0, end=5.0, text="middle part"),
+            Segment(speaker="B", start=2.0, end=4.0, text="aside"),
+        ],
+    )
+
+    merged = merge_chunk_segments([t0, t1])
+    assert [segment.start for segment in merged] == [0.0, 7.0, 8.0]
+    assert [segment.text for segment in merged] == ["intro", "aside", "middle part"]
+    assert all(segment.start <= segment.end for segment in merged)
+
+
+def test_run_transcription_duration_uses_max_segment_end(tmp_path: Path) -> None:
+    source = tmp_path / "meeting.webm"
+    source.write_bytes(b"audio")
+    c0 = ChunkInfo(path=source, start=0.0, end=30.0)
+    c1 = ChunkInfo(path=source, start=28.5, end=40.0)
+    plan = ChunkPlan(source=source, chunks=[c0, c1])
+    chunk0 = ChunkTranscript(
+        chunk=c0,
+        language="en",
+        segments=[
+            Segment(speaker="A", start=0.0, end=5.0, text="Intro"),
+            Segment(
+                speaker="A",
+                start=25.0,
+                end=30.0,
+                text="and then I told him about the project",
+            ),
+        ],
+    )
+    chunk1 = ChunkTranscript(
+        chunk=c1,
+        language="en",
+        segments=[Segment(speaker="B", start=0.1, end=1.4, text="wait")],
+    )
+    cfg = resolve_backend_config(environ={}, home=tmp_path)
+    out_dir = tmp_path / "out"
+
+    with (
+        patch("butts_cli.pipeline.prepare_chunks", return_value=plan),
+        patch(
+            "butts_cli.pipeline.transcribe_chunk_cached",
+            side_effect=[chunk0, chunk1],
+        ),
+    ):
+        summary = run_transcription(
+            inputs=[source],
+            out_dir=out_dir,
+            output_format="json",
+            chunking="auto",
+            preprocess_audio="auto",
+            large_file_strategy="quality",
+            backend_cfg=cfg,
+            speaker_map=None,
+            apply_speaker_map=False,
+            overwrite=False,
+            skip_existing=False,
+            verbose=False,
+            started_at=0.0,
+        )
+
+    transcript = json.loads((out_dir / "meeting.json").read_text(encoding="utf-8"))
+    assert transcript["duration_seconds"] == 30.0
+    assert transcript["pricing"]["estimated_cost_usd"] == pytest.approx(0.003)
+    assert summary["files"][0]["duration_seconds"] == 30.0
+    assert summary["estimated_cost_usd"] == pytest.approx(0.003)
 
 
 def test_chunk_cache_reuses_and_invalidates_on_backend_change(tmp_path: Path) -> None:

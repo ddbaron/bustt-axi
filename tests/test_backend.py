@@ -254,6 +254,27 @@ def test_parse_segments_rejects_invalid_timings(timing: dict, field: str) -> Non
     assert field in exc_info.value.message
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"error": "model not loaded"},
+        {"text": 123},
+        {"segments": [], "text": {"error": "bad"}},
+        {
+            "segments": [
+                {"speaker": "SPEAKER_0", "start": 0.0, "end": 1.0, "text": 123}
+            ]
+        },
+    ],
+)
+def test_parse_segments_rejects_missing_or_non_string_text(payload: dict) -> None:
+    with pytest.raises(CliError) as exc_info:
+        parse_segments(payload, default_speaker=UNLABELLED_SPEAKER)
+    assert exc_info.value.exit_code == ExitCode.FAILURE
+    assert "text" in exc_info.value.message
+
+
 def test_parse_segments_text_fallback_when_unlabelled() -> None:
     segs = parse_segments(
         {"text": "Fallback only.", "duration": 2.5},
