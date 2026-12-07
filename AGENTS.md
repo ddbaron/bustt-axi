@@ -1,9 +1,9 @@
-# AGENT REFERENCE FOR THE `butts` REPOSITORY
+# AGENT REFERENCE FOR THE `bustt-axi` REPOSITORY
 
 This document orients any agentic contributor who touches this repo. It captures how to build, run, and extend the diarizing CLI while preserving the project’s conventions. There are currently **no Cursor/Copilot rule files** in the tree, so the guidance below is the canonical source.
 
 ## 1. PROJECT SNAPSHOT
-- **Purpose:** `butts` is an AXI-compliant Python CLI that preprocesses large/video inputs into compact audio, chunks upload-sized or overlong audio/video as needed, caches completed chunk transcriptions, calls OpenAI’s `gpt-4o-transcribe-diarize` or a configurable local OpenAI-compatible STT endpoint, and emits transcripts (JSON and/or TXT) with TOON summaries on stdout.
+- **Purpose:** `bustt-axi` is an AXI-compliant Python CLI that preprocesses large/video inputs into compact audio, chunks upload-sized or overlong audio/video as needed, caches completed chunk transcriptions, calls OpenAI’s `gpt-4o-transcribe-diarize` or a configurable local OpenAI-compatible STT endpoint, and emits transcripts (JSON and/or TXT) with TOON summaries on stdout.
 - **Structure:**
   - `src/butts_cli/` – modular CLI implementation (`cli.py`, `axi.py`, `backend.py`, `cache.py`, `config.py`, `media.py`, `models.py`, `output.py`, `pipeline.py`, `speakers.py`, `transcript.py`).
   - `pyproject.toml` – Hatch/uv metadata; script entry point `butts_cli.cli:main`.
@@ -47,24 +47,24 @@ This document orients any agentic contributor who touches this repo. It captures
   ```
 
 ## 4. RUNNING THE CLI (VERIFICATION / DEMOS)
-- **Basic help:** `uv run butts --help`
+- **Basic help:** `uv run bustt-axi --help`
 - **Typical invocation (auto-chunk, JSON+TXT outputs):**
 ```bash
-uv run butts path/to/file.webm --out transcripts --format json+txt --overwrite --verbose
+uv run bustt-axi path/to/file.webm --out transcripts --format json+txt --overwrite --verbose
 ```
 - **Large/video files:** leave `--preprocess-audio auto` and `--chunking auto` (the defaults). The tool first extracts compact mono Opus audio for video inputs or files over `--max-chunk-mb`, then chunks by both upload size (`--max-chunk-mb`) and duration (`--max-chunk-seconds`) with 1.5 s overlaps before calling the configured backend. Default limits are 24 MiB / 1200 s for OpenAI and 15 MiB / 90 s for the local preset. Completed chunks are cached under `transcripts/.butts-cache/` and reused on rerun when the source fingerprint and backend/preprocessing/chunking settings still match.
 - **Legacy original-media uploads:** use `--preprocess-audio never` only when you need to chunk/upload the original media stream instead of extracted audio.
 - **Speaker naming:** provide a JSON map and apply it immediately:
 ```bash
-uv run butts recording.webm --speaker-map speaker_map.json --apply-speaker-map
+uv run bustt-axi recording.webm --speaker-map speaker_map.json --apply-speaker-map
 ```
 - **Remap existing transcripts:** repair speaker names without another OpenAI request:
 ```bash
-uv run butts transcripts/recording.json --remap-only --speaker-map speaker_map.json --out transcripts/remapped --format json+txt --overwrite
+uv run bustt-axi transcripts/recording.json --remap-only --speaker-map speaker_map.json --out transcripts/remapped --format json+txt --overwrite
 ```
 - **Inspect speaker labels:** summarize chunk-local labels and snippets before building a speaker map:
 ```bash
-uv run butts transcripts/recording.json --inspect-speakers
+uv run bustt-axi transcripts/recording.json --inspect-speakers
 ```
 - **Large-file presets:** use `--large-file-strategy quality|fast|legacy` for default quality behavior, request chunks capped at the backend preset limit (600 s for OpenAI, 90 s for local), or original-media preprocessing behavior. Explicit `--preprocess-audio`, `--chunking`, and `--max-chunk-seconds` flags override the preset.
 

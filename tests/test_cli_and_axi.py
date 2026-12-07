@@ -157,7 +157,7 @@ def test_base_url_credentials_never_reach_stdout(capsys: pytest.CaptureFixture[s
 def test_offline_commands_ignore_invalid_backend_config(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    config_dir = tmp_path / ".config" / "butts"
+    config_dir = tmp_path / ".config" / "bustt-axi"
     config_dir.mkdir(parents=True)
     (config_dir / "config.json").write_text(
         json.dumps({"max_chunk_seconds": "90s"}), encoding="utf-8"
@@ -296,7 +296,7 @@ def test_end_to_end_local_stt_cli_run_and_verbose_on_stderr(
 
     assert code == 0
     assert mock_post.call_args.kwargs["headers"] == {}
-    assert "[butts]" in err  # verbose logs stay on stderr
+    assert "[bustt-axi]" in err  # verbose logs stay on stderr
     summary = toon_format.decode(out)
     assert summary["status"] == "ok"
     assert summary["backend"] == "local"

@@ -222,7 +222,7 @@ class OpenAICompatibleBackend:
                         ) from exc
                     log_verbose(
                         verbose,
-                        f"[butts] Request error for {chunk.path.name} ({exc}); "
+                        f"[bustt-axi] Request error for {chunk.path.name} ({exc}); "
                         f"retrying in {backoff:.1f}s…",
                     )
                     time.sleep(backoff)
@@ -232,7 +232,7 @@ class OpenAICompatibleBackend:
             if response.status_code in RETRY_STATUS_CODES and attempt < self.max_attempts:
                 log_verbose(
                     verbose,
-                    f"[butts] Endpoint returned {response.status_code} for {chunk.path.name}; "
+                    f"[bustt-axi] Endpoint returned {response.status_code} for {chunk.path.name}; "
                     f"retrying in {backoff:.1f}s…",
                 )
                 time.sleep(backoff)
@@ -277,7 +277,7 @@ class OpenAICompatibleBackend:
 
             log_verbose(
                 verbose,
-                f"[butts] Received {len(segments)} segment(s) for chunk {chunk.path.name}.",
+                f"[bustt-axi] Received {len(segments)} segment(s) for chunk {chunk.path.name}.",
             )
             return ChunkTranscript(chunk=chunk, segments=segments, language=language)
 
@@ -317,7 +317,7 @@ def transcribe_chunk_cached(
     )
 
     if overwrite:
-        log_verbose(verbose, f"[butts] Cache bypass for {chunk.path.name}: --overwrite set.")
+        log_verbose(verbose, f"[bustt-axi] Cache bypass for {chunk.path.name}: --overwrite set.")
     else:
         cached = load_cached_chunk(cache_path, metadata, chunk, verbose)
         if cached is not None:

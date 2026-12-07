@@ -1,4 +1,4 @@
-"""butts CLI package."""
+"""bustt-axi CLI package."""
 
 __all__ = ["__version__"]
 

@@ -117,7 +117,7 @@ def check_overwrite(path: Path, overwrite: bool, skip_existing: bool, verbose: b
         return True
 
     if skip_existing:
-        log_verbose(verbose, f"[butts] Skipping existing output at {path}.")
+        log_verbose(verbose, f"[bustt-axi] Skipping existing output at {path}.")
         return False
 
     if not overwrite:
@@ -231,7 +231,9 @@ def remap_existing_transcripts(
                     diarized=diarized,
                 )
                 written.append(str(outputs["json"]))
-                log_verbose(verbose, f"[butts] Wrote remapped JSON transcript to {outputs['json']}")
+                log_verbose(
+                    verbose, f"[bustt-axi] Wrote remapped JSON transcript to {outputs['json']}"
+                )
             else:
                 skipped.append(str(outputs["json"]))
 
@@ -239,7 +241,9 @@ def remap_existing_transcripts(
             if check_overwrite(outputs["txt"], overwrite, skip_existing, verbose):
                 write_txt_output(outputs["txt"], remapped_segments)
                 written.append(str(outputs["txt"]))
-                log_verbose(verbose, f"[butts] Wrote remapped text transcript to {outputs['txt']}")
+                log_verbose(
+                    verbose, f"[bustt-axi] Wrote remapped text transcript to {outputs['txt']}"
+                )
             else:
                 skipped.append(str(outputs["txt"]))
 

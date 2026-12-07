@@ -187,34 +187,34 @@ def load_cached_chunk(
     """Load a cached chunk transcript when metadata still matches."""
 
     if not cache_path.exists():
-        log_verbose(verbose, f"[butts] Cache miss for {chunk.path.name}: no cached chunk.")
+        log_verbose(verbose, f"[bustt-axi] Cache miss for {chunk.path.name}: no cached chunk.")
         return None
 
     try:
         payload = json.loads(cache_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        log_verbose(verbose, f"[butts] Cache miss for {chunk.path.name}: invalid cache JSON.")
+        log_verbose(verbose, f"[bustt-axi] Cache miss for {chunk.path.name}: invalid cache JSON.")
         return None
 
     if not isinstance(payload, dict):
-        log_verbose(verbose, f"[butts] Cache miss for {chunk.path.name}: invalid cache shape.")
+        log_verbose(verbose, f"[bustt-axi] Cache miss for {chunk.path.name}: invalid cache shape.")
         return None
 
     if payload.get("metadata") != metadata:
-        log_verbose(verbose, f"[butts] Cache miss for {chunk.path.name}: metadata changed.")
+        log_verbose(verbose, f"[bustt-axi] Cache miss for {chunk.path.name}: metadata changed.")
         return None
 
     segments = _parse_cached_segments(payload.get("segments"))
 
     if segments is None:
-        log_verbose(verbose, f"[butts] Cache miss for {chunk.path.name}: malformed segments.")
+        log_verbose(verbose, f"[bustt-axi] Cache miss for {chunk.path.name}: malformed segments.")
         return None
 
     language_value = payload.get("language")
     language = str(language_value) if language_value else None
     log_verbose(
         verbose,
-        f"[butts] Cache hit for {chunk.path.name}: {len(segments)} segment(s).",
+        f"[bustt-axi] Cache hit for {chunk.path.name}: {len(segments)} segment(s).",
     )
     return ChunkTranscript(chunk=chunk, segments=segments, language=language, cached=True)
 
@@ -236,4 +236,4 @@ def write_chunk_cache(
     temp_path = cache_path.with_suffix(".tmp")
     temp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     temp_path.replace(cache_path)
-    log_verbose(verbose, f"[butts] Wrote chunk cache to {cache_path}.")
+    log_verbose(verbose, f"[bustt-axi] Wrote chunk cache to {cache_path}.")

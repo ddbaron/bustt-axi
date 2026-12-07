@@ -1,4 +1,4 @@
-"""Core data structures, constants, and error types for butts."""
+"""Core data structures, constants, and error types for bustt-axi."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Any
 
-PROG = "butts"
+PROG = "bustt-axi"
 ALLOWED_EXTENSIONS = {".webm", ".mp4", ".mp3", ".m4a", ".wav"}
 AUDIO_PREPROCESS_BITRATE = "32k"
 AUDIO_PREPROCESS_SUFFIX = "_audio.webm"

@@ -53,7 +53,7 @@ def run_transcription(
     )
     log_verbose(
         verbose,
-        f"[butts] Backend={backend_cfg.name} model={backend_cfg.model} "
+        f"[bustt-axi] Backend={backend_cfg.name} model={backend_cfg.model} "
         f"diarize={backend_cfg.diarize} strategy={large_file_strategy} "
         f"(preprocess-audio={preprocess_audio}, chunking={chunking}, "
         f"max-chunk-mb={backend_cfg.max_chunk_mb}, "
@@ -77,7 +77,7 @@ def run_transcription(
             mode = "chunked" if len(plan.chunks) > 1 else "single"
             log_verbose(
                 verbose,
-                f"[butts] Prepared {len(plan.chunks)} {mode} chunk(s) for {file_path.name}.",
+                f"[bustt-axi] Prepared {len(plan.chunks)} {mode} chunk(s) for {file_path.name}.",
             )
             chunk_results: list[ChunkTranscript] = []
             total_chunks = len(plan.chunks)
@@ -85,7 +85,7 @@ def run_transcription(
                 chunk_started_at = time.perf_counter()
                 log_verbose(
                     verbose,
-                    f"[butts] Transcribing chunk {index}/{total_chunks} for {file_path.name}…",
+                    f"[bustt-axi] Transcribing chunk {index}/{total_chunks} for {file_path.name}…",
                 )
                 chunk_result = transcribe_chunk_cached(
                     backend,
@@ -102,7 +102,7 @@ def run_transcription(
                 source = "cache" if chunk_result.cached else backend_cfg.name
                 log_verbose(
                     verbose,
-                    f"[butts] Chunk {index}/{total_chunks} for {file_path.name} "
+                    f"[bustt-axi] Chunk {index}/{total_chunks} for {file_path.name} "
                     f"completed from {source} in "
                     f"{format_elapsed(time.perf_counter() - chunk_started_at)} "
                     f"with {len(chunk_result.segments)} segment(s).",
@@ -110,7 +110,7 @@ def run_transcription(
             transcription_results[file_path] = chunk_results
             log_verbose(
                 verbose,
-                f"[butts] Finished transcription for {file_path.name} in "
+                f"[bustt-axi] Finished transcription for {file_path.name} in "
                 f"{format_elapsed(time.perf_counter() - file_started_at)}.",
             )
         finally:
@@ -151,7 +151,7 @@ def run_transcription(
                     diarized=backend_cfg.diarize,
                 )
                 written.append(str(outputs["json"]))
-                log_verbose(verbose, f"[butts] Wrote JSON transcript to {outputs['json']}")
+                log_verbose(verbose, f"[bustt-axi] Wrote JSON transcript to {outputs['json']}")
             else:
                 skipped.append(str(outputs["json"]))
 
@@ -159,7 +159,7 @@ def run_transcription(
             if check_overwrite(outputs["txt"], overwrite, skip_existing, verbose):
                 write_txt_output(outputs["txt"], merged_segments)
                 written.append(str(outputs["txt"]))
-                log_verbose(verbose, f"[butts] Wrote text transcript to {outputs['txt']}")
+                log_verbose(verbose, f"[bustt-axi] Wrote text transcript to {outputs['txt']}")
             else:
                 skipped.append(str(outputs["txt"]))
 
@@ -183,7 +183,7 @@ def run_transcription(
     estimated_cost = round((total_duration_seconds / 60) * backend_cfg.rate_per_minute_usd, 3)
     log_verbose(
         verbose,
-        f"[butts] Summary: files={len(transcription_results)}, chunks={total_chunks}, "
+        f"[bustt-axi] Summary: files={len(transcription_results)}, chunks={total_chunks}, "
         f"api_requests={total_chunks - cache_hits}, cache_hits={cache_hits}, "
         f"transcript_duration={total_duration_seconds:.2f}s, "
         f"estimated_cost_usd={estimated_cost:.3f}, "
