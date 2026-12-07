@@ -236,3 +236,32 @@ def test_cached_chunk_normalizes_null_text(tmp_path: Path) -> None:
     transcript = load_cached_chunk(cache_path, {}, chunk, verbose=False)
     assert transcript is not None
     assert [segment.text for segment in transcript.segments] == [""]
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        [{"speaker": "SPEAKER_0", "start": -1.0, "end": 1.0, "text": "Hi"}],
+        [{"speaker": "SPEAKER_0", "start": 2.0, "end": 1.0, "text": "Hi"}],
+        [
+            {
+                "speaker": "SPEAKER_0",
+                "start": 0.0,
+                "end": 1.0,
+                "text": "Hi",
+                "chunk_index": -1,
+            }
+        ],
+    ],
+)
+def test_cached_chunk_rejects_invalid_timings(tmp_path: Path, segments: list) -> None:
+    chunk_file = tmp_path / "chunk.webm"
+    chunk_file.write_bytes(b"audio")
+    chunk = ChunkInfo(path=chunk_file, start=0.0, end=1.0)
+    cache_path = tmp_path / "chunk-000.json"
+    cache_path.write_text(
+        json.dumps({"metadata": {}, "language": "en", "segments": segments}),
+        encoding="utf-8",
+    )
+
+    assert load_cached_chunk(cache_path, {}, chunk, verbose=False) is None

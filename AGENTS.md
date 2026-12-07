@@ -101,11 +101,11 @@ uv run butts transcripts/recording.json --inspect-speakers
 
 ### Naming conventions
 - Functions: `snake_case`; classes/dataclasses: `PascalCase`; constants: `UPPER_SNAKE`.
-- Stick to descriptive helper names (`_prepare_chunks`, `_apply_speaker_map_to_segments`) and keep file-private functions prefixed with `_`.
+- Stick to descriptive helper names (`prepare_chunks`, `apply_speaker_map_to_segments`) and keep file-private functions prefixed with `_`.
 - Speaker maps support three layers: `global`, `chunks`, and `windows`. Time-window mappings override chunk mappings, and chunk mappings override global mappings. Preserve `raw_speaker` and `chunk_index` in JSON whenever speaker labels are applied.
 
 ### External tools & side effects
-- Assume ffmpeg/ffprobe are available on `$PATH`. When adding tooling, enforce presence with friendly errors similar to `_run_subprocess`.
+- Assume ffmpeg/ffprobe are available on `$PATH`. When adding tooling, enforce presence with friendly errors similar to `run_subprocess`.
 - Temporary files go under `tempfile.mkdtemp(prefix="butts_audio_")` for preprocessed audio or `tempfile.mkdtemp(prefix="butts_chunks_")` for chunk-only runs and must be cleaned in `finally` blocks (see `ChunkPlan.cleanup`).
 - Chunk caches go under `transcripts/.butts-cache/<source-hash>/chunk-000.json`, are gitignored, and should be written immediately after each successful chunk transcription.
 

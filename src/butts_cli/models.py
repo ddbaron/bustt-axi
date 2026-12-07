@@ -70,13 +70,18 @@ def parse_non_negative_number(
     value: Any,
     field: str,
     *,
-    default: float,
+    default: float | None = None,
     hint: str,
 ) -> float:
     """Parse a non-negative numeric field from an external record."""
 
     if value is None:
-        return default
+        if default is not None:
+            return default
+        raise failure(
+            f"{field} must be a non-negative number, got {value!r}.",
+            hint,
+        )
     number: float | None = None
     try:
         if not isinstance(value, bool):

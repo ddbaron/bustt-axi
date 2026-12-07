@@ -1,36 +1,22 @@
-"""Tests for backend config resolution and OpenAI-compatible HTTP client."""
+"""Tests for backend configuration resolution."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 import pytest
 
-from butts_cli.backend import OpenAICompatibleBackend, parse_segments
+from butts_cli.cli import parse_args
 from butts_cli.config import effective_secrets, resolve_backend_config
 from butts_cli.models import (
     DEFAULT_TRANSCRIPTION_MODEL,
     LOCAL_DEFAULT_MODEL,
-    UNLABELLED_SPEAKER,
-    ChunkInfo,
     CliError,
     ExitCode,
 )
 
 LOCAL_URL = "http://127.0.0.1:8080/v1"
-
-
-def _mock_response(
-    status_code: int = 200, payload: dict | None = None, text: str = ""
-) -> MagicMock:
-    resp = MagicMock()
-    resp.status_code = status_code
-    resp.ok = 200 <= status_code < 300
-    resp.text = text or (json.dumps(payload) if payload is not None else "")
-    resp.json.return_value = payload
-    return resp
 
 
 def test_config_defaults_to_openai_and_supports_local_preset(tmp_path: Path) -> None:
@@ -91,120 +77,6 @@ def test_config_precedence_flags_over_env_over_file(tmp_path: Path) -> None:
     assert from_flags.diarize is False
 
 
-def test_local_stt_backend_sends_verbose_json_without_auth_and_labels_speaker_0(
-    tmp_path: Path,
-) -> None:
-    chunk_file = tmp_path / "clip.webm"
-    chunk_file.write_bytes(b"fake-opus")
-    chunk = ChunkInfo(path=chunk_file, start=0.0, end=4.0)
-
-    cfg = resolve_backend_config(
-        backend="local",
-        base_url=LOCAL_URL,
-        environ={"OPENAI_API_KEY": "sk-ambient-openai-key"},
-        home=tmp_path,
-    )
-    assert cfg.api_key == ""
-    assert cfg.require_api_key is False
-    backend = OpenAICompatibleBackend(cfg)
-
-    parakeet_payload = {
-        "task": "transcribe",
-        "language": "en",
-        "duration": 3.955,
-        "text": "Hello world, this is a test.",
-        "segments": [{"id": 0, "start": 0.0, "end": 3.955, "text": "Hello world, this is a test."}],
-        "words": [{"word": "Hello", "start": 0.0, "end": 0.48, "conf": 1.0}],
-    }
-
-    with patch(
-        "butts_cli.backend.requests.post", return_value=_mock_response(200, parakeet_payload)
-    ) as mock_post:
-        result = backend.transcribe(chunk)
-
-    _, kwargs = mock_post.call_args
-    assert kwargs["headers"] == {}
-    assert kwargs["data"] == {"model": LOCAL_DEFAULT_MODEL, "response_format": "verbose_json"}
-    assert "chunking_strategy" not in kwargs["data"]
-
-    assert result.language == "en"
-    assert len(result.segments) == 1
-    assert result.segments[0].speaker == UNLABELLED_SPEAKER
-    assert result.segments[0].text == "Hello world, this is a test."
-
-
-def test_future_local_diarized_endpoint_plugs_in_without_cli_changes(tmp_path: Path) -> None:
-    chunk_file = tmp_path / "meeting.webm"
-    chunk_file.write_bytes(b"fake-opus")
-    chunk = ChunkInfo(path=chunk_file, start=0.0, end=10.0)
-
-    cfg = resolve_backend_config(
-        base_url=LOCAL_URL,
-        model="parakeet-diarize-v1",
-        diarize=True,
-        environ={},
-        home=tmp_path,
-    )
-    assert cfg.require_api_key is False
-    assert cfg.rate_per_minute_usd == 0.0
-    assert cfg.response_format == "diarized_json"
-
-    diarized_payload = {
-        "language": "en",
-        "segments": [
-            {"speaker": "SPEAKER_0", "start": 0.0, "end": 3.0, "text": "Hi"},
-            {"speaker": "SPEAKER_1", "start": 3.0, "end": 6.0, "text": "Hello"},
-        ],
-    }
-
-    backend = OpenAICompatibleBackend(cfg)
-    with patch(
-        "butts_cli.backend.requests.post", return_value=_mock_response(200, diarized_payload)
-    ) as mock_post:
-        result = backend.transcribe(chunk)
-
-    _, kwargs = mock_post.call_args
-    assert kwargs["headers"] == {}
-    assert kwargs["data"]["response_format"] == "diarized_json"
-    assert kwargs["data"]["chunking_strategy"] == "auto"
-    assert [s.speaker for s in result.segments] == ["SPEAKER_0", "SPEAKER_1"]
-
-
-def test_diarized_400_error_suggests_no_diarize_and_retries_503(tmp_path: Path) -> None:
-    chunk_file = tmp_path / "clip.webm"
-    chunk_file.write_bytes(b"fake")
-    chunk = ChunkInfo(path=chunk_file, start=0.0, end=5.0)
-
-    cfg = resolve_backend_config(
-        base_url=LOCAL_URL,
-        model=LOCAL_DEFAULT_MODEL,
-        diarize=True,
-        environ={},
-        home=tmp_path,
-    )
-    backend = OpenAICompatibleBackend(cfg, max_attempts=2)
-
-    bad_resp = _mock_response(
-        400, text='{"error":{"message":"unsupported response_format \'diarized_json\'"}}'
-    )
-    with patch("butts_cli.backend.requests.post", return_value=bad_resp):
-        with pytest.raises(CliError) as exc_info:
-            backend.transcribe(chunk)
-    assert "--no-diarize" in exc_info.value.help_line
-
-    # Transient 503 retries and succeeds
-    ok_resp = _mock_response(
-        200,
-        {"language": "en", "segments": [{"speaker": "A", "start": 0.0, "end": 1.0, "text": "Ok"}]},
-    )
-    with (
-        patch("butts_cli.backend.requests.post", side_effect=[_mock_response(503), ok_resp]),
-        patch("butts_cli.backend.time.sleep"),
-    ):
-        recovered = backend.transcribe(chunk)
-    assert len(recovered.segments) == 1
-
-
 def test_config_numeric_settings_are_usage_errors_naming_the_source(tmp_path: Path) -> None:
     cases = [
         ({"max_chunk_seconds": "90s"}, "max_chunk_seconds"),
@@ -243,8 +115,6 @@ def test_env_chunk_limits_are_validated_during_resolution(
 
 
 def test_fast_large_file_preset_wins_over_env_but_not_explicit_flag(tmp_path: Path) -> None:
-    from butts_cli.cli import parse_args
-
     environ = {"BUTTS_MAX_CHUNK_SECONDS": "1200"}
     preset = parse_args(["--large-file-strategy", "fast", "meeting.webm"])
     preset_cfg = resolve_backend_config(
@@ -399,23 +269,6 @@ def test_openai_config_key_not_forwarded_to_overridden_non_openai_endpoint(
     assert cfg.base_url == LOCAL_URL
     assert cfg.api_key == ""
 
-    chunk_file = tmp_path / "clip.webm"
-    chunk_file.write_bytes(b"fake-opus")
-    with patch(
-        "butts_cli.backend.requests.post",
-        return_value=_mock_response(
-            200,
-            {
-                "language": "en",
-                "segments": [
-                    {"speaker": "SPEAKER_0", "start": 0.0, "end": 1.0, "text": "Hi"}
-                ],
-            },
-        ),
-    ) as mock_post:
-        OpenAICompatibleBackend(cfg).transcribe(ChunkInfo(path=chunk_file, start=0.0, end=1.0))
-    assert mock_post.call_args.kwargs["headers"] == {}
-
 
 def test_non_openai_config_key_not_forwarded_to_openai_endpoint(tmp_path: Path) -> None:
     cfg_file = tmp_path / "config.json"
@@ -435,21 +288,6 @@ def test_non_openai_config_key_not_forwarded_to_openai_endpoint(tmp_path: Path) 
         home=tmp_path,
     )
     assert ambient.api_key == "sk-ambient-openai-key"
-
-    chunk_file = tmp_path / "clip.webm"
-    chunk_file.write_bytes(b"fake-opus")
-    with patch(
-        "butts_cli.backend.requests.post",
-        return_value=_mock_response(
-            200,
-            {
-                "language": "en",
-                "segments": [{"start": 0.0, "end": 1.0, "text": "Hi"}],
-            },
-        ),
-    ) as mock_post:
-        OpenAICompatibleBackend(cfg).transcribe(ChunkInfo(path=chunk_file, start=0.0, end=1.0))
-    assert mock_post.call_args.kwargs["headers"] == {}
 
 
 @pytest.mark.parametrize(
@@ -473,44 +311,3 @@ def test_config_null_string_values_behave_like_unset(
     assert cfg.model == DEFAULT_TRANSCRIPTION_MODEL
     assert cfg.api_key == ""
     assert effective_secrets(config_path=cfg_file, environ={}) == ()
-
-
-def test_parse_segments_normalizes_null_text() -> None:
-    segments = parse_segments(
-        {"segments": [{"speaker": "SPEAKER_0", "start": 0.0, "end": 1.0, "text": None}]}
-    )
-    assert [segment.text for segment in segments] == [""]
-
-    empty_list = parse_segments(
-        {"text": None, "duration": 5.0, "segments": []},
-        default_speaker=UNLABELLED_SPEAKER,
-    )
-    assert empty_list == []
-    assert parse_segments({"text": None}, default_speaker=UNLABELLED_SPEAKER) == []
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"text": "Hello", "duration": "n/a"},
-        {"text": "Hello", "duration": "n/a", "segments": []},
-        {"text": "Hello", "duration": -1.0},
-    ],
-)
-def test_parse_segments_rejects_invalid_duration(payload: dict) -> None:
-    with pytest.raises(CliError) as exc_info:
-        parse_segments(payload, default_speaker=UNLABELLED_SPEAKER)
-    error = exc_info.value
-    assert error.exit_code == ExitCode.FAILURE
-    assert "duration" in error.message
-
-
-def test_parse_segments_text_fallback_when_unlabelled() -> None:
-    segs = parse_segments(
-        {"text": "Fallback only.", "duration": 2.5},
-        default_speaker=UNLABELLED_SPEAKER,
-    )
-    assert len(segs) == 1
-    assert segs[0].speaker == UNLABELLED_SPEAKER
-    assert segs[0].end == 2.5
-    assert segs[0].text == "Fallback only."

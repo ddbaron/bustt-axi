@@ -15,7 +15,9 @@ from .models import (
     BackendConfig,
     ChunkInfo,
     ChunkTranscript,
+    CliError,
     Segment,
+    parse_non_negative_number,
 )
 from .output import log_verbose
 
@@ -134,14 +136,34 @@ def _parse_cached_segments(raw_segments: Any) -> list[Segment] | None:
             return None
         try:
             speaker = str(item["speaker"])
-            start = float(item["start"])
-            end = float(item["end"])
+            start = parse_non_negative_number(
+                item.get("start"),
+                "cached segment start",
+                hint="Discard the cache and re-transcribe to refresh segment timings.",
+            )
+            end = parse_non_negative_number(
+                item.get("end"),
+                "cached segment end",
+                hint="Discard the cache and re-transcribe to refresh segment timings.",
+            )
+            if end < start:
+                return None
             text = str(item.get("text") or "").strip()
             raw_speaker_val = item.get("raw_speaker")
             chunk_index_val = item.get("chunk_index")
             raw_speaker = str(raw_speaker_val) if raw_speaker_val is not None else None
-            chunk_index = int(chunk_index_val) if chunk_index_val is not None else None
-        except (KeyError, TypeError, ValueError):
+            if chunk_index_val is None:
+                chunk_index = None
+            else:
+                chunk_index_number = parse_non_negative_number(
+                    chunk_index_val,
+                    "cached chunk_index",
+                    hint="Discard the cache and re-transcribe to refresh chunk indices.",
+                )
+                if not chunk_index_number.is_integer():
+                    return None
+                chunk_index = int(chunk_index_number)
+        except (CliError, KeyError, TypeError, ValueError):
             return None
         segments.append(
             Segment(

@@ -63,8 +63,6 @@ def parse_segments(
                     speaker = default_speaker
                 else:
                     speaker = str(raw_speaker_field)
-                start = float(segment["start"])
-                end = float(segment["end"])
                 text = str(segment.get("text") or "").strip()
                 raw_speaker_value = segment.get("raw_speaker")
                 chunk_index_value = segment.get("chunk_index")
@@ -74,14 +72,37 @@ def parse_segments(
                     "Verify the endpoint response matches diarized_json or verbose_json.",
                 ) from exc
 
-            raw_speaker = str(raw_speaker_value) if raw_speaker_value is not None else None
-            try:
-                chunk_index = int(chunk_index_value) if chunk_index_value is not None else None
-            except (TypeError, ValueError) as exc:
+            start = parse_non_negative_number(
+                segment.get("start"),
+                f"Segment start at index {index}",
+                hint="Verify the endpoint response has numeric segment timings.",
+            )
+            end = parse_non_negative_number(
+                segment.get("end"),
+                f"Segment end at index {index}",
+                hint="Verify the endpoint response has numeric segment timings.",
+            )
+            if end < start:
                 raise failure(
-                    f"Malformed chunk_index at segment index {index}.",
-                    "Verify the transcript JSON has integer chunk_index values.",
-                ) from exc
+                    f"Segment end at index {index} is before its start.",
+                    "Verify the endpoint response has ordered segment timings.",
+                )
+
+            raw_speaker = str(raw_speaker_value) if raw_speaker_value is not None else None
+            if chunk_index_value is None:
+                chunk_index = None
+            else:
+                chunk_index_number = parse_non_negative_number(
+                    chunk_index_value,
+                    f"chunk_index at segment index {index}",
+                    hint="Verify the transcript JSON has non-negative integer chunk_index values.",
+                )
+                if not chunk_index_number.is_integer():
+                    raise failure(
+                        f"chunk_index at segment index {index} must be an integer.",
+                        "Verify the transcript JSON has non-negative integer chunk_index values.",
+                    )
+                chunk_index = int(chunk_index_number)
 
             segments.append(
                 Segment(
@@ -94,27 +115,6 @@ def parse_segments(
                 )
             )
         return segments
-
-    if isinstance(raw_segments, list) and not raw_segments:
-        # Empty segments list is valid (e.g., silence) unless non-diarized text fallback applies.
-        if default_speaker is not None:
-            fallback_text = str(payload.get("text") or "").strip()
-            if fallback_text:
-                duration = parse_non_negative_number(
-                    payload.get("duration"),
-                    "transcription response duration",
-                    default=0.0,
-                    hint="Verify the endpoint returns a numeric duration or segments.",
-                )
-                return [
-                    Segment(
-                        speaker=default_speaker,
-                        start=0.0,
-                        end=duration,
-                        text=fallback_text,
-                    )
-                ]
-        return []
 
     if default_speaker is not None:
         fallback_text = str(payload.get("text") or "").strip()
@@ -134,6 +134,9 @@ def parse_segments(
                 text=fallback_text,
             )
         ]
+
+    if isinstance(raw_segments, list):
+        return []
 
     raise failure(
         "Transcription API response missing 'segments'.",
