@@ -90,20 +90,35 @@ def _updated_json(original: str | None, command: str) -> tuple[bool, str, dict[s
     groups = hooks.get("SessionStart", [])
     if not isinstance(groups, list):
         raise ValueError("Expected SessionStart to be a JSON array")
-    remaining = []
+    entry = {"type": "command", "command": f"{command} {_MARKER}"}
+    installed_groups = []
+    cleaned_groups = []
     managed = []
+    updated = False
     for group in groups:
         if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
             raise ValueError("Expected a SessionStart group with a hooks array")
-        unmanaged = []
+        installed_hooks = []
+        cleaned_hooks = []
         for hook in group["hooks"]:
-            (managed if _managed_hook(hook) else unmanaged).append(hook)
-        if unmanaged or not group["hooks"]:
-            remaining.append({**group, "hooks": unmanaged})
+            if _managed_hook(hook):
+                managed.append(hook)
+                if not updated:
+                    installed_hooks.append(entry)
+                    updated = True
+            else:
+                installed_hooks.append(hook)
+                cleaned_hooks.append(hook)
+        if installed_hooks or not group["hooks"]:
+            installed_groups.append({**group, "hooks": installed_hooks})
+        if cleaned_hooks or not group["hooks"]:
+            cleaned_groups.append({**group, "hooks": cleaned_hooks})
 
-    entry = {"type": "command", "command": f"{command} {_MARKER}"}
-    without = {**settings, "hooks": {**hooks, "SessionStart": remaining}}
-    installed = {**settings, "hooks": {**hooks, "SessionStart": [*remaining, {"hooks": [entry]}]}}
+    if not updated:
+        installed_groups.append({"hooks": [entry]})
+
+    without = {**settings, "hooks": {**hooks, "SessionStart": cleaned_groups}}
+    installed = {**settings, "hooks": {**hooks, "SessionStart": installed_groups}}
     replacement = original if managed == [entry] else json.dumps(installed, indent=2) + "\n"
     assert replacement is not None
     return bool(managed), replacement, without
@@ -125,13 +140,11 @@ def _atomic_write(path: Path, content: str) -> None:
 
 
 def _fix_guidance(agent: str, path: Path, *, uninstall: bool = False) -> str:
-    """Return the next step for an unmanaged path that blocks the operation."""
+    """Return the next step for an unmanaged file that blocks the operation."""
 
     if uninstall:
         return f"No managed {agent} integration exists at {path}; nothing to remove."
-    if agent == "opencode":
-        return f"Remove or rename {path}, then retry."
-    return f"Fix the JSON in {path}, or move it aside, then retry."
+    return f"Remove or rename {path}, then retry."
 
 
 def _next_step(agent: str, status: str) -> str:
@@ -148,6 +161,7 @@ def setup_hooks(args: Namespace) -> dict[str, object]:
     path = _TARGETS[args.agent]
     command = _command()
     blocked: str | None = None
+    unreadable: str | None = None
     try:
         if path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink():
             raise ValueError("Integration path must stay inside the workspace")
@@ -166,9 +180,18 @@ def setup_hooks(args: Namespace) -> dict[str, object]:
                 present, replacement, without = _updated_json(original, command)
                 removed = json.dumps(without, indent=2) + "\n"
             except ValueError as exc:
-                blocked = f"unmanaged settings present: {exc}"
+                unreadable = str(exc)
 
-        if blocked is not None:
+        if unreadable is not None:
+            if not (args.status or args.dry_run):
+                action = "remove" if args.uninstall else "manage"
+                raise failure(
+                    f"Cannot {action} the {args.agent} integration at {path}: "
+                    f"settings could not be read ({unreadable}).",
+                    f"Fix the JSON in {path}, then retry.",
+                )
+            status = f"blocked (settings could not be read: {unreadable})"
+        elif blocked is not None:
             if not (args.status or args.dry_run or args.uninstall):
                 raise failure(
                     f"Cannot manage {args.agent} integration at {path}: {blocked}.",
@@ -200,11 +223,12 @@ def setup_hooks(args: Namespace) -> dict[str, object]:
             if not args.dry_run:
                 _atomic_write(path, replacement)
 
-        help_line = (
-            _fix_guidance(args.agent, path, uninstall=args.uninstall)
-            if blocked is not None
-            else _next_step(args.agent, status)
-        )
+        if unreadable is not None:
+            help_line = f"Fix the JSON in {path}, then retry."
+        elif blocked is not None:
+            help_line = _fix_guidance(args.agent, path, uninstall=args.uninstall)
+        else:
+            help_line = _next_step(args.agent, status)
         doc: dict[str, object] = {
             "agent": args.agent,
             "path": str(path),

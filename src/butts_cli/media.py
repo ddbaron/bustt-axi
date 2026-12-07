@@ -20,8 +20,8 @@ from .models import (
 from .output import log_verbose
 
 
-def run_subprocess(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
-    """Run a subprocess command and return the completed process."""
+def run_subprocess(cmd: Sequence[str], input_path: Path) -> subprocess.CompletedProcess[str]:
+    """Run a subprocess command for input_path and return the completed process."""
 
     try:
         result = subprocess.run(
@@ -37,7 +37,8 @@ def run_subprocess(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
         ) from exc
     except subprocess.CalledProcessError as exc:
         raise failure(
-            f"Could not read or process media (exit code {exc.returncode}).",
+            f"Could not process media for {input_path} with {cmd[0]} "
+            f"(exit code {exc.returncode}).",
             "Verify the input file is readable and valid media, then retry.",
         ) from exc
 
@@ -57,7 +58,7 @@ def probe_duration(path: Path) -> float:
         "default=noprint_wrappers=1:nokey=1",
         str(path),
     ]
-    result = run_subprocess(cmd)
+    result = run_subprocess(cmd, path)
     output = result.stdout.strip()
     try:
         duration = float(output)
@@ -97,7 +98,7 @@ def has_video_stream(path: Path) -> bool:
         "csv=p=0",
         str(path),
     ]
-    result = run_subprocess(cmd)
+    result = run_subprocess(cmd, path)
     return bool(result.stdout.strip())
 
 
@@ -139,7 +140,7 @@ def preprocess_audio(path: Path, temp_dir: Path, verbose: bool = False) -> Path:
         AUDIO_PREPROCESS_BITRATE,
         str(out_file),
     ]
-    run_subprocess(cmd)
+    run_subprocess(cmd, path)
     return out_file
 
 
@@ -264,7 +265,7 @@ def chunk_file(
             "copy",
             str(out_file),
         ]
-        run_subprocess(cmd)
+        run_subprocess(cmd, source or path)
 
         chunk_size_bytes = out_file.stat().st_size
         if chunk_size_bytes > limit_bytes:

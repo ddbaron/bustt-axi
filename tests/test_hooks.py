@@ -165,27 +165,87 @@ def test_hook_write_failures_report_the_workspace_path(
     assert f"Cannot manage {agent} integration" in str(doc["error"])
 
 
-def test_unreadable_settings_block_writes_but_not_status(
+@pytest.mark.parametrize(
+    "original",
+    [
+        "{not json",
+        json.dumps(
+            {
+                "hooks": {
+                    "SessionStart": [
+                        {"matcher": "startup", "hooks": "oops"},
+                        {
+                            "hooks": [
+                                {
+                                    "type": "command",
+                                    "command": "bustt-axi # bustt-axi workspace home",
+                                }
+                            ]
+                        },
+                    ]
+                }
+            }
+        ),
+    ],
+)
+def test_unreadable_settings_report_blocked_and_refuse_removal(
+    original: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / ".claude/settings.json"
+    path.parent.mkdir()
+    path.write_text(original, encoding="utf-8")
+    argv = ["setup", "hooks", "--agent", "claude"]
+
+    for operation in ("--status", "--dry-run"):
+        code, doc = _run([*argv, operation], capsys)
+        assert code == 0
+        assert "blocked" in str(doc["status"])
+        assert "could not be read" in str(doc["status"])
+        assert "Fix the JSON" in str(doc["help"])
+
+    for operation in ([], ["--uninstall"]):
+        code, doc = _run([*argv, *operation], capsys)
+        assert code == 1
+        assert "could not be read" in str(doc["error"])
+        assert "nothing to remove" not in str(doc["help"])
+        assert "move it aside" not in str(doc["help"])
+        assert path.read_text(encoding="utf-8") == original
+
+
+def test_hook_repair_preserves_sessionstart_matcher(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
     path = tmp_path / ".claude/settings.json"
     path.parent.mkdir()
-    original = "{not json"
-    path.write_text(original, encoding="utf-8")
+    seeded = {
+        "hooks": {
+            "SessionStart": [
+                {
+                    "matcher": "startup",
+                    "hooks": [
+                        {"type": "command", "command": "old-bustt # bustt-axi workspace home"}
+                    ],
+                }
+            ]
+        }
+    }
+    path.write_text(json.dumps(seeded), encoding="utf-8")
     argv = ["setup", "hooks", "--agent", "claude"]
 
-    code, doc = _run([*argv, "--status"], capsys)
-    assert code == 0
-    assert "not installed" in str(doc["status"])
+    code, doc = _run(argv, capsys)
+    assert (code, doc["status"]) == (0, "repaired")
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    group = settings["hooks"]["SessionStart"][0]
+    assert group["matcher"] == "startup"
+    assert group["hooks"][0]["command"].endswith("# bustt-axi workspace home")
+    assert "old-bustt" not in group["hooks"][0]["command"]
 
     code, doc = _run(argv, capsys)
-    assert code == 1
-    assert "--dry-run" not in str(doc["help"])
-    assert path.read_text(encoding="utf-8") == original
-
-    code, doc = _run([*argv, "--uninstall"], capsys)
-    assert code == 0
-    assert "not installed" in str(doc["status"])
-    assert "nothing to remove" in str(doc["help"])
-    assert path.read_text(encoding="utf-8") == original
+    assert (code, doc["status"]) == (0, "already installed")
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    assert settings["hooks"]["SessionStart"][0]["matcher"] == "startup"

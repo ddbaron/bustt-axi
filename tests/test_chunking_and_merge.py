@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import sys
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,7 +12,7 @@ import pytest
 from butts_cli.backend import transcribe_chunk_cached
 from butts_cli.cache import cache_options, load_cached_chunk
 from butts_cli.config import resolve_backend_config
-from butts_cli.media import chunk_file, chunk_reasons, run_subprocess, should_chunk
+from butts_cli.media import chunk_file, chunk_reasons, probe_duration, should_chunk
 from butts_cli.models import (
     ChunkInfo,
     ChunkPlan,
@@ -27,11 +27,17 @@ from butts_cli.transcript import detect_language, merge_chunk_segments
 LOCAL_URL = "http://127.0.0.1:8080/v1"
 
 
-def test_media_failure_hint_points_at_the_input_not_doctor() -> None:
-    with pytest.raises(CliError) as exc_info:
-        run_subprocess([sys.executable, "-c", "raise SystemExit(3)"])
+def test_media_failure_names_the_input_file(tmp_path: Path) -> None:
+    media = tmp_path / "broken.webm"
+    media.write_bytes(b"not media")
+    error = subprocess.CalledProcessError(1, ["ffprobe"], stderr="Invalid data found")
+
+    with patch("butts_cli.media.subprocess.run", side_effect=error):
+        with pytest.raises(CliError) as exc_info:
+            probe_duration(media)
 
     assert exc_info.value.exit_code == ExitCode.FAILURE
+    assert str(media) in exc_info.value.message
     assert "input file" in exc_info.value.help_line
     assert "doctor" not in exc_info.value.help_line
 
@@ -65,7 +71,7 @@ def test_chunk_file_splits_by_duration_with_overlap(tmp_path: Path) -> None:
     audio = tmp_path / "long.webm"
     audio.write_bytes(b"x" * 100_000)
 
-    def fake_ffmpeg(cmd: list[str]) -> None:
+    def fake_ffmpeg(cmd: list[str], input_path: Path) -> None:
         out_path = Path(cmd[-1])
         out_path.write_bytes(b"chunk-bytes")
 
