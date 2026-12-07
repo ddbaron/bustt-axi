@@ -282,7 +282,7 @@ def summarize_outputs(
     first_json = next((path for path in paths if path.endswith(".json")), None)
     if first_json:
         doc["help"] = [f"{PROG} --inspect-speakers -- {shlex.quote(first_json)}"]
-    elif doc["written_count"] == 0:
+    else:
         doc["help"] = HOME_HELP
     return doc
 

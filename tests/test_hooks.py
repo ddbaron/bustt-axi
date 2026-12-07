@@ -54,12 +54,17 @@ def test_opencode_status_reports_unmanaged_plugin_without_failing(
         assert "Remove or rename" in str(doc["help"])
         assert plugin.read_text(encoding="utf-8") == original
 
-    for operation in ([], ["--uninstall"]):
-        code, doc = _run([*argv, *operation], capsys)
-        assert code == 1
-        assert "unmanaged" in str(doc["error"])
-        assert "--dry-run" not in str(doc["help"])
-        assert plugin.read_text(encoding="utf-8") == original
+    code, doc = _run(argv, capsys)
+    assert code == 1
+    assert "unmanaged" in str(doc["error"])
+    assert "Remove or rename" in str(doc["help"])
+    assert plugin.read_text(encoding="utf-8") == original
+
+    code, doc = _run([*argv, "--uninstall"], capsys)
+    assert code == 0
+    assert "unmanaged" in str(doc["status"])
+    assert "nothing to remove" in str(doc["help"])
+    assert plugin.read_text(encoding="utf-8") == original
 
 
 @pytest.mark.parametrize("argv0", ["src/butts_cli/cli.py", "bustt-axi"])
@@ -177,4 +182,10 @@ def test_unreadable_settings_block_writes_but_not_status(
     code, doc = _run(argv, capsys)
     assert code == 1
     assert "--dry-run" not in str(doc["help"])
+    assert path.read_text(encoding="utf-8") == original
+
+    code, doc = _run([*argv, "--uninstall"], capsys)
+    assert code == 0
+    assert "not installed" in str(doc["status"])
+    assert "nothing to remove" in str(doc["help"])
     assert path.read_text(encoding="utf-8") == original

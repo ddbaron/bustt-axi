@@ -316,6 +316,85 @@ def test_end_to_end_local_stt_cli_run_and_verbose_on_stderr(
     assert transcript["segments"][0]["text"] == "Local transcription works."
 
 
+def test_txt_only_transcription_summary_includes_next_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    media = tmp_path / "memo.webm"
+    media.write_bytes(b"fake-audio")
+    out_dir = tmp_path / "out"
+    plan = ChunkPlan(source=media, chunks=[ChunkInfo(path=media, start=0.0, end=6.0)])
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.ok = True
+    mock_resp.json.return_value = {
+        "language": "en",
+        "duration": 6.0,
+        "segments": [{"start": 0.0, "end": 6.0, "text": "Hello."}],
+    }
+
+    with (
+        patch("butts_cli.pipeline.prepare_chunks", return_value=plan),
+        patch("butts_cli.backend.requests.post", return_value=mock_resp),
+    ):
+        code, out, _ = _run_cli(
+            [
+                str(media),
+                "--backend",
+                "local",
+                "--base-url",
+                LOCAL_URL,
+                "--out",
+                str(out_dir),
+                "--format",
+                "txt",
+            ],
+            capsys,
+        )
+
+    doc = toon_format.decode(out)
+    assert code == 0
+    assert (out_dir / "memo.txt").exists()
+    assert doc["written_count"] == 1
+    assert doc["help"]
+
+
+def test_txt_only_remap_summary_includes_next_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    transcript = tmp_path / "call.json"
+    transcript.write_text(
+        json.dumps(
+            {
+                "segments": [
+                    {"speaker": "A", "start": 0.0, "end": 1.0, "text": "Hello"}
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    speaker_map = tmp_path / "map.json"
+    speaker_map.write_text(json.dumps({"A": "Alice"}), encoding="utf-8")
+
+    code, out, _ = _run_cli(
+        [
+            str(transcript),
+            "--remap-only",
+            "--speaker-map",
+            str(speaker_map),
+            "--out",
+            str(tmp_path / "out"),
+            "--format",
+            "txt",
+        ],
+        capsys,
+    )
+
+    doc = toon_format.decode(out)
+    assert code == 0
+    assert doc["written_count"] == 1
+    assert doc["help"]
+
+
 def test_check_file_size_script_thresholds(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

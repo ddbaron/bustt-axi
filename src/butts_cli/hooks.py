@@ -124,9 +124,11 @@ def _atomic_write(path: Path, content: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def _fix_guidance(agent: str, path: Path) -> str:
-    """Return the guidance for an unmanaged path that blocks writes."""
+def _fix_guidance(agent: str, path: Path, *, uninstall: bool = False) -> str:
+    """Return the next step for an unmanaged path that blocks the operation."""
 
+    if uninstall:
+        return f"No managed {agent} integration exists at {path}; nothing to remove."
     if agent == "opencode":
         return f"Remove or rename {path}, then retry."
     return f"Fix the JSON in {path}, or move it aside, then retry."
@@ -167,7 +169,7 @@ def setup_hooks(args: Namespace) -> dict[str, object]:
                 blocked = f"unmanaged settings present: {exc}"
 
         if blocked is not None:
-            if not (args.status or args.dry_run):
+            if not (args.status or args.dry_run or args.uninstall):
                 raise failure(
                     f"Cannot manage {args.agent} integration at {path}: {blocked}.",
                     _fix_guidance(args.agent, path),
@@ -199,7 +201,7 @@ def setup_hooks(args: Namespace) -> dict[str, object]:
                 _atomic_write(path, replacement)
 
         help_line = (
-            _fix_guidance(args.agent, path)
+            _fix_guidance(args.agent, path, uninstall=args.uninstall)
             if blocked is not None
             else _next_step(args.agent, status)
         )
