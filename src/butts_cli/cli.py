@@ -244,12 +244,12 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
         output.write_version(__version__)
         return
 
-    backend_cfg = _resolve_backend_for_args(args)
     _validate_flags(args)
 
     if args.remap_only or args.inspect_speakers:
         _validate_transcript_files(args.inputs)
     else:
+        backend_cfg = _resolve_backend_for_args(args)
         if backend_cfg.require_api_key and not backend_cfg.api_key:
             raise failure(
                 "OPENAI_API_KEY environment variable must be set for the OpenAI backend.",

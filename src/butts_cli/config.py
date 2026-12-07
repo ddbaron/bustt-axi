@@ -229,7 +229,11 @@ def resolve_backend_config(
     config_is_generic = not config_url and not config_backend
     config_matches_endpoint = (
         bool(config_url) and _build_transcriptions_url(config_url) == transcriptions_url
-    ) or (not config_url and config_backend == raw_backend)
+    ) or (
+        not config_url
+        and config_backend == raw_backend
+        and (config_backend != "openai" or uses_openai_host)
+    )
     config_key = str(cfg.get("api_key", "")).strip()
     if not (config_matches_endpoint or (config_is_generic and uses_openai_host)):
         config_key = ""

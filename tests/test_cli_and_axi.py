@@ -132,6 +132,61 @@ def test_base_url_credentials_never_reach_stdout(capsys: pytest.CaptureFixture[s
     assert "credentials" in str(error_doc["error"])
 
 
+def test_offline_commands_ignore_invalid_backend_config(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config_dir = tmp_path / ".config" / "butts"
+    config_dir.mkdir(parents=True)
+    (config_dir / "config.json").write_text(
+        json.dumps({"max_chunk_seconds": "90s"}), encoding="utf-8"
+    )
+    transcript = tmp_path / "call.json"
+    transcript.write_text(
+        json.dumps(
+            {
+                "file": "call.webm",
+                "language": "en",
+                "duration_seconds": 5.0,
+                "segments": [
+                    {"speaker": "SPEAKER_0", "start": 0.0, "end": 5.0, "text": "Hello"}
+                ],
+                "pricing": {"rate_per_minute_usd": 0.0},
+            }
+        ),
+        encoding="utf-8",
+    )
+    map_file = tmp_path / "map.json"
+    map_file.write_text(json.dumps({"SPEAKER_0": "Derek"}), encoding="utf-8")
+    out_dir = tmp_path / "out"
+
+    code_remap, _, err_remap = _run_cli(
+        [
+            str(transcript),
+            "--remap-only",
+            "--speaker-map",
+            str(map_file),
+            "--out",
+            str(out_dir),
+            "--format",
+            "json",
+            "--overwrite",
+        ],
+        capsys,
+    )
+    assert code_remap == 0
+    assert err_remap == ""
+    remapped = json.loads((out_dir / "call.json").read_text(encoding="utf-8"))
+    assert remapped["segments"][0]["speaker"] == "Derek"
+
+    code_inspect, out_inspect, err_inspect = _run_cli(
+        [str(transcript), "--inspect-speakers"], capsys
+    )
+    assert code_inspect == 0
+    assert err_inspect == ""
+    inspect_doc = toon_format.decode(out_inspect)
+    assert inspect_doc["mode"] == "inspect-speakers"
+
+
 @pytest.mark.parametrize(
     "argv",
     [

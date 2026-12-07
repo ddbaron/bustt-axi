@@ -373,6 +373,44 @@ def test_config_api_key_used_only_for_configured_non_openai_endpoint(tmp_path: P
 
 
 @pytest.mark.parametrize(
+    ("kwargs", "environ"),
+    [
+        ({"base_url": LOCAL_URL}, {}),
+        ({}, {"BUTTS_BASE_URL": LOCAL_URL}),
+        ({}, {"OPENAI_API_BASE": LOCAL_URL}),
+        ({}, {"OPENAI_AUDIO_TRANSCRIPTIONS_URL": f"{LOCAL_URL}/audio/transcriptions"}),
+    ],
+)
+def test_openai_config_key_not_forwarded_to_overridden_non_openai_endpoint(
+    tmp_path: Path, kwargs: dict, environ: dict
+) -> None:
+    cfg_file = tmp_path / "config.json"
+    cfg_file.write_text(
+        json.dumps({"backend": "openai", "api_key": "cfg-openai-key"}), encoding="utf-8"
+    )
+    cfg = resolve_backend_config(config_path=cfg_file, environ=environ, home=tmp_path, **kwargs)
+    assert cfg.base_url == LOCAL_URL
+    assert cfg.api_key == ""
+
+    chunk_file = tmp_path / "clip.webm"
+    chunk_file.write_bytes(b"fake-opus")
+    with patch(
+        "butts_cli.backend.requests.post",
+        return_value=_mock_response(
+            200,
+            {
+                "language": "en",
+                "segments": [
+                    {"speaker": "SPEAKER_0", "start": 0.0, "end": 1.0, "text": "Hi"}
+                ],
+            },
+        ),
+    ) as mock_post:
+        OpenAICompatibleBackend(cfg).transcribe(ChunkInfo(path=chunk_file, start=0.0, end=1.0))
+    assert mock_post.call_args.kwargs["headers"] == {}
+
+
+@pytest.mark.parametrize(
     "payload",
     [
         {"text": "Hello", "duration": "n/a"},

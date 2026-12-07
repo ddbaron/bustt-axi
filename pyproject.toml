@@ -18,12 +18,6 @@ dependencies = [
   "toon-format>=1.2,<2",
 ]
 
-[project.optional-dependencies]
-dev = [
-  "pytest>=8",
-  "ruff>=0.15",
-]
-
 [project.scripts]
 butts = "butts_cli.cli:main"
 
