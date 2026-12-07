@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bustt-axi"
-version = "0.1.0"
+version = "0.1.1"
 description = "Agent-friendly CLI for diarized and local audio/video transcription"
 readme = "README.md"
 license = "MIT"

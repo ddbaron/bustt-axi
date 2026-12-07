@@ -1,0 +1,181 @@
+"""Opt-in workspace session integrations for the local AXI home view."""
+
+from __future__ import annotations
+
+import json
+import shlex
+import shutil
+import stat
+import sys
+from argparse import Namespace
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from .models import PROG, failure
+
+_TARGETS = {
+    "claude": Path(".claude/settings.json"),
+    "codex": Path(".codex/hooks.json"),
+    "opencode": Path(".opencode/plugins/bustt-axi.js"),
+}
+_MARKER = "# bustt-axi workspace home"
+_PLUGIN_MARKER = "// Managed by bustt-axi setup hooks\n"
+
+
+def hooks_help_document() -> dict[str, object]:
+    """Reference for the opt-in session integration."""
+
+    return {
+        "usage": f"{PROG} setup hooks --agent claude|codex|opencode [operation]",
+        "description": "Manage workspace-local session context for the current directory.",
+        "flags": [
+            "--agent claude|codex|opencode: required target",
+            "--status: report the managed integration without writing",
+            "--dry-run: preview installation or repair without writing",
+            "--uninstall: remove the managed integration (default operation: install or repair)",
+            "-h, --help: show this help",
+        ],
+        "examples": [
+            f"{PROG} setup hooks --agent claude",
+            f"{PROG} setup hooks --agent codex --status",
+            f"{PROG} setup hooks --agent opencode --uninstall",
+        ],
+    }
+
+
+def _command() -> str:
+    """Use PATH only when it identifies the executable that is running."""
+
+    executable = Path(sys.argv[0]).absolute()
+    found = shutil.which(PROG)
+    binary = PROG if found and Path(found).resolve() == executable.resolve() else str(executable)
+    return shlex.quote(binary)
+
+
+def _opencode_plugin(command: str) -> str:
+    # The system transform can run more than once per session. Read local state each
+    # time so subsequent requests can see transcripts created during the same session.
+    return (
+        _PLUGIN_MARKER
+        + f"""export const BusttAxi = async ({{ $, directory }}) => ({{
+  "experimental.chat.system.transform": async (_input, output) => {{
+    const result = await $`sh -c ${{{json.dumps(command)}}}`.cwd(directory).quiet().nothrow()
+    if (result.exitCode === 0) output.system.push(result.text())
+  }},
+}})
+"""
+    )
+
+
+def _managed_hook(entry: object) -> bool:
+    if not isinstance(entry, dict):
+        raise ValueError("SessionStart hooks must contain objects")
+    command = entry.get("command")
+    return isinstance(command, str) and command.endswith(f" {_MARKER}")
+
+
+def _updated_json(original: str | None, command: str) -> tuple[bool, str, dict[str, object]]:
+    """Remove managed commands while retaining unrelated hook groups and settings."""
+
+    settings = {} if original is None else json.loads(original)
+    if not isinstance(settings, dict):
+        raise ValueError("Expected a JSON object")
+    hooks = settings.get("hooks", {})
+    if not isinstance(hooks, dict):
+        raise ValueError("Expected hooks to be a JSON object")
+    groups = hooks.get("SessionStart", [])
+    if not isinstance(groups, list):
+        raise ValueError("Expected SessionStart to be a JSON array")
+    remaining = []
+    managed = []
+    for group in groups:
+        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+            raise ValueError("Expected a SessionStart group with a hooks array")
+        unmanaged = []
+        for hook in group["hooks"]:
+            (managed if _managed_hook(hook) else unmanaged).append(hook)
+        if unmanaged or not group["hooks"]:
+            remaining.append({**group, "hooks": unmanaged})
+
+    entry = {"type": "command", "command": f"{command} {_MARKER}"}
+    without = {**settings, "hooks": {**hooks, "SessionStart": remaining}}
+    installed = {**settings, "hooks": {**hooks, "SessionStart": [*remaining, {"hooks": [entry]}]}}
+    replacement = original if managed == [entry] else json.dumps(installed, indent=2) + "\n"
+    assert replacement is not None
+    return bool(managed), replacement, without
+
+
+def _atomic_write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            file.write(content.encode("utf-8"))
+            file.flush()
+            if path.exists():
+                temporary.chmod(stat.S_IMODE(path.stat().st_mode))
+            file.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def setup_hooks(args: Namespace) -> dict[str, object]:
+    """Report, preview, install, repair, or remove one managed project integration."""
+
+    path = _TARGETS[args.agent]
+    command = _command()
+    try:
+        if path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink():
+            raise ValueError("Integration path must stay inside the workspace")
+        original = path.read_text(encoding="utf-8") if path.exists() else None
+        if args.agent == "opencode":
+            if original is not None and not original.startswith(_PLUGIN_MARKER):
+                raise ValueError("An unmanaged plugin already uses this path")
+            present = original is not None
+            replacement = _opencode_plugin(command)
+            removed = None
+        else:
+            present, replacement, without = _updated_json(original, command)
+            removed = json.dumps(without, indent=2) + "\n"
+
+        if args.status:
+            status = (
+                "installed"
+                if present and replacement == original
+                else ("repair needed" if present else "not installed")
+            )
+        elif args.uninstall:
+            status = "removed" if present else "not installed"
+            if present:
+                if removed is None:
+                    path.unlink()
+                else:
+                    _atomic_write(path, removed)
+        elif replacement == original:
+            status = "already installed"
+        else:
+            status = (
+                ("would repair" if present else "would install")
+                if args.dry_run
+                else ("repaired" if present else "installed")
+            )
+            if not args.dry_run:
+                _atomic_write(path, replacement)
+    except (OSError, ValueError) as exc:
+        raise failure(
+            f"Cannot manage {args.agent} integration at {path}: {exc}",
+            f"Check the workspace file and permissions, then run "
+            f"`{PROG} setup hooks --agent {args.agent} --dry-run`.",
+        ) from exc
+
+    other = "--uninstall" if present and not args.uninstall else "--status"
+    doc: dict[str, object] = {
+        "agent": args.agent,
+        "path": str(path),
+        "status": status,
+        "help": [f"{PROG} setup hooks --agent {args.agent} {other}", PROG],
+    }
+    if args.agent == "codex" and not args.uninstall:
+        doc["activation"] = "Enable hooks in Codex via [features] hooks = true if disabled."
+    return doc

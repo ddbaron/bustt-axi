@@ -15,13 +15,6 @@ if TYPE_CHECKING:
     from .models import BackendConfig
 
 _VERSION_FLAGS = ("--version", "-v", "-V")
-_VALID_FLAGS_SUMMARY = (
-    "-o/--out, --format, --backend, --base-url, --model, --api-key, "
-    "--diarize/--no-diarize, --config, --chunking, --max-chunk-mb, "
-    "--max-chunk-seconds, --preprocess-audio, --large-file-strategy, "
-    "--speaker-map, --apply-speaker-map, --remap-only, --inspect-speakers, "
-    "--overwrite, --skip-existing, --verbose, --version, --help"
-)
 
 
 def _try_version_fast_path(argv: Sequence[str]) -> bool:
@@ -34,7 +27,7 @@ def _try_version_fast_path(argv: Sequence[str]) -> bool:
     return False
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(command: str = "") -> argparse.ArgumentParser:
     """Create the argument parser with AXI-compliant error handling."""
 
     import argparse
@@ -42,44 +35,62 @@ def build_parser() -> argparse.ArgumentParser:
     from .models import PROG, usage_error
 
     class _AxiArgumentParser(argparse.ArgumentParser):
+        flags: list[str]
+
         def error(self, message: str) -> None:
             raise usage_error(
                 message,
-                f"Valid flags: {_VALID_FLAGS_SUMMARY}. Run `{PROG} --help` for examples.",
+                "Valid flags: " + ", ".join(self.flags),
             )
 
-    parser = _AxiArgumentParser(prog=PROG, add_help=False)
-    parser.add_argument("-h", "--help", action="store_true", dest="show_help")
-    parser.add_argument("-v", "-V", "--version", action="store_true", dest="show_version")
+    prog = f"{PROG} {command}" if command else PROG
+    parser = _AxiArgumentParser(prog=prog, add_help=False, allow_abbrev=False)
+
+    def add(*flags: str, **kwargs: object) -> None:
+        action = parser.add_argument(*flags, **kwargs)
+        parser.flags.extend(action.option_strings)
+
+    parser.flags = []
+    add("-h", "--help", action="store_true", dest="show_help")
+    if command == "setup hooks":
+        add("--agent", choices=("claude", "codex", "opencode"), required=True)
+        operations = parser.add_mutually_exclusive_group()
+        for flag in ("--status", "--dry-run", "--uninstall"):
+            operations.add_argument(flag, action="store_true")
+            parser.flags.append(flag)
+        return parser
+
+    if command not in ("--inspect-speakers", "--remap-only"):
+        add("--backend", choices=("openai", "local"))
+        add("--base-url")
+        add("--model")
+        add("--api-key", "--api-k")
+        add("--diarize", action=argparse.BooleanOptionalAction)
+        add("--config", "--conf", type=Path)
+        add("--max-chunk-mb", type=int)
+        add("--max-chunk-seconds", "--max-chunk-sec", type=float)
+        add("--large-file-strategy", choices=("quality", "fast", "legacy"), default="quality")
+    if command == "doctor":
+        return parser
+
     parser.add_argument("inputs", nargs="*", type=Path)
-    parser.add_argument("-o", "--out", type=Path, default=Path("transcripts"))
-    parser.add_argument("--format", choices=("json", "txt", "json+txt"), default="json")
-    parser.add_argument("--backend", choices=("openai", "local"), default=None)
-    parser.add_argument("--base-url", type=str, default=None)
-    parser.add_argument("--model", type=str, default=None)
-    parser.add_argument("--api-key", type=str, default=None)
-    parser.add_argument("--diarize", action=argparse.BooleanOptionalAction, default=None)
-    parser.add_argument("--config", type=Path, default=None)
-    parser.add_argument("--chunking", choices=("auto", "none"), default=None)
-    parser.add_argument("--max-chunk-mb", type=int, default=None)
-    parser.add_argument("--max-chunk-seconds", type=float, default=None)
-    parser.add_argument(
-        "--preprocess-audio",
-        choices=("auto", "always", "never"),
-        default=None,
-    )
-    parser.add_argument(
-        "--large-file-strategy",
-        choices=("quality", "fast", "legacy"),
-        default="quality",
-    )
-    parser.add_argument("--speaker-map", type=Path, default=None)
-    parser.add_argument("--apply-speaker-map", action="store_true")
-    parser.add_argument("--remap-only", action="store_true")
-    parser.add_argument("--inspect-speakers", action="store_true")
-    parser.add_argument("--overwrite", action="store_true")
-    parser.add_argument("--skip-existing", action="store_true")
-    parser.add_argument("--verbose", action="store_true")
+    if not command:
+        add("-v", "-V", "--version", action="store_true", dest="show_version")
+        add("--chunking", "--chunk", choices=("auto", "none"))
+        add("--preprocess-audio", "--preprocess", choices=("auto", "always", "never"))
+        add("--apply-speaker-map", action="store_true")
+    if command != "--inspect-speakers":
+        add("-o", "--out", type=Path, default=Path("transcripts"))
+        add("--format", choices=("json", "txt", "json+txt"), default="json")
+        add("--speaker-map", type=Path)
+        add("--overwrite", action="store_true")
+        add("--skip-existing", action="store_true")
+        add("--verbose", action="store_true")
+        add("--fields")
+        add("--remap-only", action="store_true")
+    if command != "--remap-only":
+        add("--full", action="store_true")
+        add("--inspect-speakers", action="store_true")
     return parser
 
 
@@ -103,7 +114,26 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 
 def _validate_flags(args: argparse.Namespace) -> None:
+    from .axi import REMAP_FIELDS, TRANSCRIBE_FIELDS
     from .models import PROG, usage_error
+
+    if args.full and not args.inspect_speakers:
+        raise usage_error(
+            "--full is available for home and speaker inspection.",
+            f"Run `{PROG} --full` or `{PROG} --inspect-speakers --full -- <transcript.json>`.",
+        )
+    available = (
+        () if args.inspect_speakers else (REMAP_FIELDS if args.remap_only else TRANSCRIBE_FIELDS)
+    )
+    fields = [] if args.fields is None else [part.strip() for part in args.fields.split(",")]
+    if any(field not in available for field in fields):
+        hint = (
+            f"Use `--fields {','.join(available)}` or request a subset."
+            if available
+            else "Remove --fields when inspecting speakers."
+        )
+        raise usage_error("Unsupported --fields selection for this mode.", hint)
+    args.fields = tuple(dict.fromkeys(fields))
 
     if not args.inputs:
         raise usage_error(
@@ -196,39 +226,55 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
     import time
 
     from . import axi, config, output
-    from .models import PROG, failure, usage_error
-    from .pipeline import run_transcription
+    from .models import PROG, usage_error
     from .speakers import inspect_transcript_speakers, load_speaker_map, speaker_map_entry_count
     from .transcript import remap_existing_transcripts
 
     started_at = time.perf_counter()
 
-    if not raw_argv:
+    if not raw_argv or list(raw_argv) == ["--full"]:
         backend_cfg = config.resolve_backend_config()
-        output.write_document(axi.home_document(backend_cfg), secrets=secrets)
+        output.write_document(axi.home_document(backend_cfg, full=bool(raw_argv)), secrets=secrets)
         return
 
-    if raw_argv[0] == "doctor":
-        doctor_args = parse_args(raw_argv[1:])
-        if doctor_args.show_help:
-            output.write_document(axi.doctor_help_document(), secrets=secrets)
-            return
-        if doctor_args.inputs:
-            raise usage_error(
-                "Unexpected positional arguments for `doctor`.",
-                f"Run `{PROG} doctor` with optional backend flags only.",
+    command = raw_argv[0]
+    rest = list(raw_argv[1:])
+    options = rest[: rest.index("--")] if "--" in rest else rest
+    wants_help = command != "--" and ("-h" in options or "--help" in options)
+    if command == "doctor":
+        doc = (
+            axi.doctor_help_document()
+            if wants_help
+            else axi.doctor_document(
+                _resolve_backend_for_args(build_parser("doctor").parse_args(rest))
             )
-        output.write_document(
-            axi.doctor_document(_resolve_backend_for_args(doctor_args)),
-            secrets=secrets,
         )
+        output.write_document(doc, secrets=secrets)
         return
 
-    args = parse_args(raw_argv)
+    if command == "setup":
+        from .hooks import hooks_help_document, setup_hooks
 
-    if args.show_help:
+        if wants_help:
+            doc = hooks_help_document()
+        elif rest and rest[0] == "hooks":
+            doc = setup_hooks(build_parser("setup hooks").parse_args(rest[1:]))
+        else:
+            raise usage_error(
+                "Expected the setup subcommand hooks.", f"Run `{PROG} setup hooks --help`."
+            )
+        output.write_document(doc, secrets=secrets)
+        return
+
+    if wants_help or command in {"-h", "--help"}:
         output.write_document(axi.help_document(), secrets=secrets)
         return
+
+    operands = [command, *options] if command != "--" else []
+    modes = {"--remap-only", "--inspect-speakers"}.intersection(operands)
+    if len(modes) == 1:
+        build_parser(modes.pop()).parse_args(raw_argv)
+    args = parse_args(raw_argv)
 
     if args.show_version:
         if len(raw_argv) > 1:
@@ -245,11 +291,6 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
         _validate_transcript_files(args.inputs)
     else:
         backend_cfg = _resolve_backend_for_args(args)
-        if backend_cfg.require_api_key and not backend_cfg.api_key:
-            raise failure(
-                "OPENAI_API_KEY environment variable must be set for the OpenAI backend.",
-                "Export OPENAI_API_KEY=..., pass --api-key, or use `--backend local`.",
-            )
         _validate_input_files(args.inputs)
 
     speaker_map = None
@@ -260,8 +301,10 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
         output.log_verbose(args.verbose, f"[bustt-axi] Loaded speaker map with {count} {suffix}.")
 
     if args.inspect_speakers:
-        inspections = inspect_transcript_speakers(args.inputs)
-        output.write_document(axi.inspect_speakers_document(inspections), secrets=secrets)
+        inspections = inspect_transcript_speakers(args.inputs, full=args.full, secrets=secrets)
+        output.write_document(
+            axi.inspect_speakers_document(inspections, full=args.full), secrets=secrets
+        )
         return
 
     if args.remap_only:
@@ -275,8 +318,11 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
             skip_existing=args.skip_existing,
             verbose=args.verbose,
         )
-        output.write_document(axi.remap_summary_document(results), secrets=secrets)
+        doc = axi.summarize_outputs({"status": "ok", "mode": "remap"}, results, args.fields)
+        output.write_document(doc, secrets=secrets)
         return
+
+    from .pipeline import run_transcription
 
     summary = run_transcription(
         inputs=args.inputs,
@@ -293,17 +339,25 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
         verbose=args.verbose,
         started_at=started_at,
     )
-    output.write_document(summary, secrets=secrets)
+    files = summary["files"]
+    assert isinstance(files, list)
+    output.write_document(axi.summarize_outputs(summary, files, args.fields), secrets=secrets)
 
 
 def _secret_inputs(raw_argv: Sequence[str]) -> tuple[str | None, Path | None]:
-    from .models import CliError
-
-    try:
-        known, _ = build_parser().parse_known_args(raw_argv)
-    except CliError:
-        return None, None
-    return known.api_key, known.config
+    # Collect redaction inputs independently of validation so errors involving
+    # another option cannot expose the explicit key.
+    found: dict[str, str] = {}
+    names = {"--api-key": "api_key", "--api-k": "api_key", "--config": "config", "--conf": "config"}
+    for i, arg in enumerate(raw_argv):
+        if arg == "--":
+            break
+        flag, equals, value = arg.partition("=")
+        if flag in names:
+            following = raw_argv[i + 1] if i + 1 < len(raw_argv) else ""
+            found[names[flag]] = value if equals else following
+    config = found.get("config")
+    return found.get("api_key"), Path(config) if config else None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -323,11 +377,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return int(ExitCode.OK)
     except CliError as error:
         return output.write_error(error, secrets=secrets)
-    except Exception as exc:
+    except Exception:
         internal = CliError(
             ExitCode.FAILURE,
-            f"Unexpected internal error: {exc}",
-            "Rerun with `--verbose` to see diagnostic details on stderr.",
+            "Unexpected error while running bustt-axi.",
+            "Run `bustt-axi doctor` to check the configuration and local tooling.",
         )
         return output.write_error(internal, secrets=secrets)
 

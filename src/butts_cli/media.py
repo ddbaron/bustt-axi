@@ -36,10 +36,9 @@ def run_subprocess(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
             "Install ffmpeg/ffprobe and ensure it is on your PATH.",
         ) from exc
     except subprocess.CalledProcessError as exc:
-        detail = exc.stderr.strip() or exc.stdout.strip() or f"exit code {exc.returncode}"
         raise failure(
-            f"Media command failed ({cmd[0]}): {detail}",
-            "Verify the input file is readable and valid media, then retry.",
+            f"Could not read or process media (exit code {exc.returncode}).",
+            "Verify the input is readable with `bustt-axi doctor`, then retry with valid media.",
         ) from exc
 
     return result
@@ -64,7 +63,7 @@ def probe_duration(path: Path) -> float:
         duration = float(output)
     except ValueError as exc:
         raise failure(
-            f"Unable to parse duration from ffprobe output: {output!r}",
+            f"Could not read a numeric duration for {path}.",
             "Verify the input file is valid audio or video media.",
         ) from exc
 

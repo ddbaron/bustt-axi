@@ -239,7 +239,7 @@ def test_run_transcription_duration_uses_max_segment_end(tmp_path: Path) -> None
         language="en",
         segments=[Segment(speaker="B", start=0.1, end=1.4, text="wait")],
     )
-    cfg = resolve_backend_config(environ={}, home=tmp_path)
+    cfg = resolve_backend_config(api_key="test-key", environ={}, home=tmp_path)
     out_dir = tmp_path / "out"
 
     with (

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -64,7 +66,7 @@ def test_home_view_and_help_emit_valid_toon(
     doc = toon_format.decode(out)
     assert "bin" in doc
     assert "description" in doc
-    assert "0 JSON transcripts found" in str(doc["transcripts"])
+    assert "0 JSON or TXT transcripts found" in str(doc["transcripts"])
 
     # Create a transcript and verify home view shows live state
     tdir = tmp_path / "transcripts"
@@ -341,3 +343,151 @@ def test_check_file_size_script_thresholds(
     assert module.main([str(err_file)]) == 1
     out_err = capsys.readouterr()
     assert "ERROR:" in out_err.err
+
+
+def test_version_does_not_load_cli_dependencies() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from butts_cli.cli import main; "
+            "assert main(['-V']) == 0; "
+            "assert not {'argparse', 'requests', 'toon_format', 'butts_cli.pipeline'} "
+            "& sys.modules.keys()",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout == f"{__version__}\n"
+    assert not result.stderr
+
+
+def test_home_lists_all_formats_with_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    transcripts = tmp_path / "transcripts"
+    transcripts.mkdir()
+    for i in range(6):
+        (transcripts / f"demo {i}.txt").touch()
+
+    compact = toon_format.decode(_run_cli([], capsys)[1])
+    assert compact["transcripts_count"].startswith("5 of 6 total")
+    assert any("--full" in line for line in compact["help"])
+    full = toon_format.decode(_run_cli(["--full"], capsys)[1])
+    assert len(full["transcripts"]) == 6
+    assert full["transcripts"][0]["format"] == "txt"
+    assert all("--full" not in line for line in full["help"])
+
+
+def test_command_flags_are_scoped(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, _ = _run_cli(["doctor", "--format", "json"], capsys)
+    doc = toon_format.decode(out)
+    assert doc["exit_code"] == code == 2
+    assert "--format" in doc["error"]
+    assert "--backend" in doc["help"][0]
+    assert "--format" not in doc["help"][0]
+    for argv in (["doctor", "--help"], ["setup", "--help"], ["setup", "hooks", "--help"]):
+        code, out, _ = _run_cli(argv, capsys)
+        assert code == 0
+        assert len(toon_format.decode(out)["examples"]) >= 2
+
+
+def test_speaker_preview_and_full_mode(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "long recording.json"
+    empty = tmp_path / "empty.json"
+    text = "sample\n" * 100
+    source.write_text(
+        json.dumps({"segments": [{"speaker": "A", "start": 0, "end": 1, "text": text}]}),
+        encoding="utf-8",
+    )
+    empty.write_text('{"segments":[]}', encoding="utf-8")
+    argv = ["--inspect-speakers"]
+    code, out, _ = _run_cli([*argv, str(source), str(empty)], capsys)
+    assert code == 0
+    doc = toon_format.decode(out)
+    assert (doc["file_count"], doc["segment_count"], doc["chunk_count"]) == (2, 1, 1)
+    assert doc["files"][1]["chunks"] == "0 speaker segments found"
+    preview = doc["files"][0]["chunks"][0]["speakers"][0]
+    assert preview["original_chars"] == len(text)
+    assert preview["examples"].endswith("…")
+    assert any(f"--full -- '{source}'" in line for line in doc["help"])
+
+    code, out, _ = _run_cli([*argv, "--full", str(source)], capsys)
+    assert code == 0
+    doc = toon_format.decode(out)
+    assert doc["files"][0]["chunks"][0]["speakers"][0]["examples"] == text
+    assert all("--full" not in line for line in doc["help"])
+
+
+def test_transcribe_skip_is_a_no_op_and_fields_are_opt_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "saved.wav"
+    source.touch()
+    output = tmp_path / "saved.json"
+    output.write_text("existing", encoding="utf-8")
+    argv = [str(source), "--out", str(tmp_path), "--skip-existing"]
+    with patch("butts_cli.pipeline.prepare_chunks") as prepare:
+        code, out, _ = _run_cli(argv, capsys)
+        assert code == 0
+        doc = toon_format.decode(out)
+        assert (doc["written_count"], doc["skipped_count"], doc["api_requests"]) == (0, 1, 0)
+        assert set(doc["files"][0]) == {"input", "written", "skipped", "segments"}
+        code, out, _ = _run_cli([*argv, "--fields", "chunks,speakers"], capsys)
+        assert code == 0
+        assert toon_format.decode(out)["files"][0]["chunks"] == 0
+        code, _, _ = _run_cli([*argv, "--fields", "unknown"], capsys)
+        assert code == 2
+    prepare.assert_not_called()
+    assert output.read_text(encoding="utf-8") == "existing"
+
+
+@pytest.mark.parametrize(
+    ("agent", "relative_path"),
+    [
+        ("claude", ".claude/settings.json"),
+        ("codex", ".codex/hooks.json"),
+        ("opencode", ".opencode/plugins/bustt-axi.js"),
+    ],
+)
+def test_hooks_install_repair_and_remove(
+    agent: str,
+    relative_path: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / relative_path
+    argv = ["setup", "hooks", "--agent", agent]
+    monkeypatch.setattr(sys, "argv", [str(tmp_path / "old space" / "bustt-axi")])
+
+    def run(*flags: str) -> str:
+        code, out, err = _run_cli([*argv, *flags], capsys)
+        assert code == 0 and not err, out
+        return toon_format.decode(out)["status"]
+
+    assert run("--dry-run") == "would install"
+    assert not path.exists()
+    assert run() == "installed"
+    original = path.read_bytes()
+    assert b"old space" in original
+    assert run() == "already installed"
+    assert path.read_bytes() == original
+    monkeypatch.setattr(sys, "argv", [str(tmp_path / "new space" / "bustt-axi")])
+    assert run("--status") == "repair needed"
+    assert run() == "repaired"
+    assert b"new space" in path.read_bytes()
+    assert run("--uninstall") == "removed"
+    assert run("--status") == "not installed"
+
+
+def test_offline_mode_rejects_unused_flags(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out, _ = _run_cli(["meeting.json", "--inspect-speakers", "--backend", "local"], capsys)
+    doc = toon_format.decode(out)
+    assert code == 2
+    assert "--backend" in doc["error"]
+    assert "--backend" not in doc["help"][0]
+    assert "--full" in doc["help"][0]

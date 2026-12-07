@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import sys
 from collections.abc import Mapping
 from typing import BinaryIO
@@ -51,7 +50,7 @@ def encode_document(document: Mapping[str, object], secrets: tuple[str, ...] = (
 def error_document(error: CliError) -> dict[str, object]:
     """Return the canonical AXI error document."""
 
-    return {"error": error.message, "help": error.help_line}
+    return {"error": error.message, "exit_code": int(error.exit_code), "help": [error.help_line]}
 
 
 def write_document(
@@ -102,12 +101,3 @@ def format_elapsed(seconds: float) -> str:
         return f"{int(minutes)}m{remaining_seconds:04.1f}s"
     hours, remaining_minutes = divmod(minutes, 60)
     return f"{int(hours)}h{int(remaining_minutes):02d}m{remaining_seconds:04.1f}s"
-
-
-def format_snippet(text: str, max_chars: int = 80) -> str:
-    """Format a short text snippet for speaker inspection."""
-
-    snippet = re.sub(r"\s+", " ", text).strip()
-    if len(snippet) > max_chars:
-        snippet = snippet[: max_chars - 1].rstrip() + "…"
-    return snippet

@@ -74,8 +74,51 @@ Optional `~/.config/bustt-axi/config.json` (or `--config <path>` / `BUTTS_CONFIG
 
 Environment overrides: `BUTTS_BACKEND`, `BUTTS_BASE_URL` (or `OPENAI_API_BASE`), `BUTTS_MODEL`, `BUTTS_API_KEY` (explicit key for any endpoint), `OPENAI_API_KEY` (OpenAI endpoints only), `BUTTS_DIARIZE`, `BUTTS_MAX_CHUNK_MB`, `BUTTS_MAX_CHUNK_SECONDS`, `BUTTS_CONFIG`.
 
-## Agent Discovery (Skill)
-`bustt-axi` is an on-demand transcription tool and does not install ambient session hooks. An installable Agent Skill is provided at `.agents/skills/bustt-axi/SKILL.md` for on-demand discovery in Claude Code, Codex, Pi, and agy.
+## AXI output
+
+Bare `bustt-axi` shows backend status and five recent JSON or TXT transcript
+files from `./transcripts`. Use `bustt-axi --full` for the complete list.
+Transcription and remapping emit per-input rows with `input`, `written`,
+`skipped`, and `segments`, plus aggregate counts. Use `--fields speakers`
+for either operation, or `--fields speakers,duration_seconds,chunks` for
+transcription. A wholly skipped input has a null segment count because it was
+not processed. Pass `--skip-existing` to reuse existing outputs without calling
+the backend for a wholly skipped input, or `--overwrite` to replace them.
+
+Speaker inspection previews up to 500 characters per speaker per chunk and
+reports the original character count when clipped. Use `--inspect-speakers
+--full` to see complete text. Transcript files retain their JSON or TXT schema.
+Errors include `error`, `exit_code`, and `help[]`. Each command has `--help`
+with examples. Use `-v`, `-V`, or `--version` alone for a bare version string.
+
+## Agent discovery
+
+From the workspace where you want ambient transcript context, opt in for your
+agent:
+
+```bash
+bustt-axi setup hooks --agent claude
+bustt-axi setup hooks --agent codex
+bustt-axi setup hooks --agent opencode
+```
+
+Each command manages one local integration in `.claude/settings.json`,
+`.codex/hooks.json`, or `.opencode/plugins/bustt-axi.js` (OpenCode 1.x).
+Use `--dry-run` to preview, `--status` to inspect, and `--uninstall` to remove
+it. Rerun setup after moving the executable to repair its path. In Codex, trust
+the project and approve the hook in `/hooks`. If hooks are disabled, set
+`hooks = true` under `[features]` in Codex configuration.
+
+The integration reads the local home view and lists workspace transcript
+metadata. Transcript text remains in its output files, and those files become
+visible in the home view as soon as the CLI writes them. There is no need to
+capture agent conversation logs at session end.
+
+For on-demand discovery, install the bundled Agent Skill instead:
+
+```bash
+npx skills add ddbaron/bustt-axi --skill bustt-axi
+```
 
 ## Speaker Maps and Remapping
 Flat speaker maps map raw labels to display names:

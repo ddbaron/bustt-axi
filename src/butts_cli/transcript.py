@@ -115,6 +115,11 @@ def check_overwrite(path: Path, overwrite: bool, skip_existing: bool, verbose: b
 
     if not path.exists():
         return True
+    if not path.is_file():
+        raise failure(
+            f"Output path {path} is not a file.",
+            "Choose an --out directory without conflicting entries.",
+        )
 
     if skip_existing:
         log_verbose(verbose, f"[bustt-axi] Skipping existing output at {path}.")
@@ -182,14 +187,26 @@ def remap_existing_transcripts(
     """Remap existing transcript JSON files without calling any transcription API."""
 
     ensure_output_dir(out_dir)
-    formats = {"json"}
-    if output_format == "txt":
-        formats = {"txt"}
-    elif output_format == "json+txt":
-        formats = {"json", "txt"}
-
+    formats = output_format.split("+")
     results: list[dict[str, Any]] = []
     for transcript_path in inputs:
+        outputs = build_output_paths(out_dir, transcript_path)
+        skipped = [
+            str(outputs[kind])
+            for kind in formats
+            if not check_overwrite(outputs[kind], overwrite, skip_existing, verbose)
+        ]
+        if len(skipped) == len(formats):
+            results.append(
+                {
+                    "input": str(transcript_path),
+                    "written": [],
+                    "skipped": skipped,
+                    "segments": None,
+                    "speakers": None,
+                }
+            )
+            continue
         data = read_transcript_json(transcript_path)
         segments = parse_segments({"segments": data["segments"]})
         remapped_segments = apply_speaker_map_to_segments(segments, speaker_map)
@@ -213,11 +230,9 @@ def remap_existing_transcripts(
             ),
         )
 
-        outputs = build_output_paths(out_dir, transcript_path)
         written: list[str] = []
-        skipped: list[str] = []
 
-        if "json" in formats:
+        if "json" in formats and str(outputs["json"]) not in skipped:
             if check_overwrite(outputs["json"], overwrite, skip_existing, verbose):
                 write_json_output(
                     outputs["json"],
@@ -237,7 +252,7 @@ def remap_existing_transcripts(
             else:
                 skipped.append(str(outputs["json"]))
 
-        if "txt" in formats:
+        if "txt" in formats and str(outputs["txt"]) not in skipped:
             if check_overwrite(outputs["txt"], overwrite, skip_existing, verbose):
                 write_txt_output(outputs["txt"], remapped_segments)
                 written.append(str(outputs["txt"]))

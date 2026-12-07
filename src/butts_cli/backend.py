@@ -217,7 +217,7 @@ class OpenAICompatibleBackend:
                 except RequestException as exc:
                     if attempt >= self.max_attempts:
                         raise failure(
-                            f"Failed to contact transcription endpoint ({url}): {exc}",
+                            f"Failed to contact transcription endpoint ({url}).",
                             "Check network/tailnet reachability and --base-url, then retry.",
                         ) from exc
                     log_verbose(
@@ -252,8 +252,8 @@ class OpenAICompatibleBackend:
                         "Rerun with `--no-diarize` or `--backend local`."
                     )
                 raise failure(
-                    f"Transcription API error ({response.status_code}) for {chunk.path.name}: "
-                    f"{detail or 'no details provided'}",
+                    f"Transcription endpoint returned HTTP {response.status_code} "
+                    f"for {chunk.path.name}.",
                     help_line,
                 )
 
