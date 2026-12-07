@@ -261,11 +261,7 @@ def test_parse_segments_rejects_invalid_timings(timing: dict, field: str) -> Non
         {"error": "model not loaded"},
         {"text": 123},
         {"segments": [], "text": {"error": "bad"}},
-        {
-            "segments": [
-                {"speaker": "SPEAKER_0", "start": 0.0, "end": 1.0, "text": 123}
-            ]
-        },
+        {"segments": [{"speaker": "SPEAKER_0", "start": 0.0, "end": 1.0, "text": 123}]},
     ],
 )
 def test_parse_segments_rejects_missing_or_non_string_text(payload: dict) -> None:

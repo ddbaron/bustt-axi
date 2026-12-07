@@ -52,7 +52,7 @@ This document orients any agentic contributor who touches this repo. It captures
 ```bash
 uv run butts path/to/file.webm --out transcripts --format json+txt --overwrite --verbose
 ```
-- **Large/video files:** leave `--preprocess-audio auto` and `--chunking auto` (the defaults). The tool first extracts compact mono Opus audio for video inputs or files over `--max-chunk-mb`, then chunks by both upload size (`--max-chunk-mb`, default 24) and duration (`--max-chunk-seconds`, default 1200) with 1.5 s overlaps before calling OpenAI. Completed chunks are cached under `transcripts/.butts-cache/` and reused on rerun unless `--overwrite` is set.
+- **Large/video files:** leave `--preprocess-audio auto` and `--chunking auto` (the defaults). The tool first extracts compact mono Opus audio for video inputs or files over `--max-chunk-mb`, then chunks by both upload size (`--max-chunk-mb`) and duration (`--max-chunk-seconds`) with 1.5 s overlaps before calling the configured backend. Default limits are 24 MiB / 1200 s for OpenAI and 15 MiB / 90 s for the local preset. Completed chunks are cached under `transcripts/.butts-cache/` and reused on rerun when the source fingerprint and backend/preprocessing/chunking settings still match.
 - **Legacy original-media uploads:** use `--preprocess-audio never` only when you need to chunk/upload the original media stream instead of extracted audio.
 - **Speaker naming:** provide a JSON map and apply it immediately:
 ```bash

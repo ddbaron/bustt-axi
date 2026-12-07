@@ -114,9 +114,7 @@ def test_fast_preset_clamps_to_backend_chunk_limit(capsys: pytest.CaptureFixture
     assert code_local == 0
     assert toon_format.decode(out_local)["max_chunk_seconds"] == 90
 
-    code_openai, out_openai, _ = _run_cli(
-        ["doctor", "--large-file-strategy", "fast"], capsys
-    )
+    code_openai, out_openai, _ = _run_cli(["doctor", "--large-file-strategy", "fast"], capsys)
     assert code_openai == 0
     assert toon_format.decode(out_openai)["max_chunk_seconds"] == 600
 
@@ -171,9 +169,7 @@ def test_offline_commands_ignore_invalid_backend_config(
                 "file": "call.webm",
                 "language": "en",
                 "duration_seconds": 5.0,
-                "segments": [
-                    {"speaker": "SPEAKER_0", "start": 0.0, "end": 5.0, "text": "Hello"}
-                ],
+                "segments": [{"speaker": "SPEAKER_0", "start": 0.0, "end": 5.0, "text": "Hello"}],
                 "pricing": {"rate_per_minute_usd": 0.0},
             }
         ),

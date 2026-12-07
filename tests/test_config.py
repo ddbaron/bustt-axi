@@ -299,9 +299,7 @@ def test_non_openai_config_key_not_forwarded_to_openai_endpoint(tmp_path: Path) 
         {"api_key": None},
     ],
 )
-def test_config_null_string_values_behave_like_unset(
-    tmp_path: Path, payload: dict
-) -> None:
+def test_config_null_string_values_behave_like_unset(tmp_path: Path, payload: dict) -> None:
     cfg_file = tmp_path / "config.json"
     cfg_file.write_text(json.dumps(payload), encoding="utf-8")
 

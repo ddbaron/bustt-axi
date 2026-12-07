@@ -382,9 +382,7 @@ def test_cached_chunk_normalizes_null_text(tmp_path: Path) -> None:
             {
                 "metadata": {},
                 "language": "en",
-                "segments": [
-                    {"speaker": "SPEAKER_0", "start": 0.0, "end": 1.0, "text": None}
-                ],
+                "segments": [{"speaker": "SPEAKER_0", "start": 0.0, "end": 1.0, "text": None}],
             }
         ),
         encoding="utf-8",

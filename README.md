@@ -39,7 +39,7 @@ uv run butts path/to/memo.mp4 --backend local --out transcripts --format json+tx
 ## Local Speech-to-Text Configuration
 `butts` supports self-hosted OpenAI-compatible `/v1/audio/transcriptions` endpoints via flags, environment variables, or `~/.config/butts/config.json` (precedence: flags > env > config > defaults).
 
-The `--backend local` preset defaults to `http://127.0.0.1:8080/v1` (model `tdt-0.6b-v3-f16`, no API key, `verbose_json` with single unlabelled speaker `SPEAKER_0`, chunk limits `15 MiB` / `90 s`, and `$0.00/min` pricing metadata). To point `--backend local` at a remote or self-hosted server, set `base_url` in `~/.config/butts/config.json`, or override it with `BUTTS_BASE_URL` (or `OPENAI_API_BASE`) or `--base-url`:
+The `--backend local` preset defaults to `http://127.0.0.1:8080/v1` (model `tdt-0.6b-v3-f16`, no API key, `verbose_json` with single unlabelled speaker `SPEAKER_0`, chunk limits `15 MiB` / `90 s`, and `$0.00/min` pricing metadata). To point `--backend local` at a remote or self-hosted server, set `base_url` in `~/.config/butts/config.json`, or override it with `BUTTS_BASE_URL` (or `OPENAI_API_BASE`) or `--base-url`. Transcribe with the default local endpoint:
 
 ```bash
 uv run butts recording.webm --backend local --out transcripts

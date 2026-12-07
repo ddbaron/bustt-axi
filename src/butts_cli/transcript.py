@@ -209,8 +209,7 @@ def remap_existing_transcripts(
             "pricing.rate_per_minute_usd",
             default=OPENAI_RATE_PER_MINUTE_USD,
             hint=(
-                f"Fix pricing.rate_per_minute_usd in {transcript_path} "
-                "or re-transcribe the file."
+                f"Fix pricing.rate_per_minute_usd in {transcript_path} or re-transcribe the file."
             ),
         )
 
