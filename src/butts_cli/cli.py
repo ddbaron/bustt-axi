@@ -60,13 +60,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--api-key", type=str, default=None)
     parser.add_argument("--diarize", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--config", type=Path, default=None)
-    parser.add_argument("--chunking", choices=("auto", "none"), default="auto")
+    parser.add_argument("--chunking", choices=("auto", "none"), default=None)
     parser.add_argument("--max-chunk-mb", type=int, default=None)
     parser.add_argument("--max-chunk-seconds", type=float, default=None)
     parser.add_argument(
         "--preprocess-audio",
         choices=("auto", "always", "never"),
-        default="auto",
+        default=None,
     )
     parser.add_argument(
         "--large-file-strategy",
@@ -83,18 +83,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _argv_has_flag(argv: Sequence[str], flag: str) -> bool:
-    return any(arg == flag or arg.startswith(f"{flag}=") for arg in argv)
-
-
-def _apply_large_file_strategy(args: argparse.Namespace, argv: Sequence[str]) -> None:
-    if args.large_file_strategy != "legacy":
-        return
-
-    if not _argv_has_flag(argv, "--preprocess-audio"):
+def _apply_large_file_strategy(args: argparse.Namespace) -> None:
+    if args.large_file_strategy == "legacy" and args.preprocess_audio is None:
         args.preprocess_audio = "never"
-    if not _argv_has_flag(argv, "--chunking"):
-        args.chunking = "auto"
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -103,7 +94,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = build_parser()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(raw_argv)
-    _apply_large_file_strategy(args, raw_argv)
+    _apply_large_file_strategy(args)
+    if args.preprocess_audio is None:
+        args.preprocess_audio = "auto"
+    if args.chunking is None:
+        args.chunking = "auto"
     return args
 
 
@@ -253,10 +248,7 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
         if backend_cfg.require_api_key and not backend_cfg.api_key:
             raise failure(
                 "OPENAI_API_KEY environment variable must be set for the OpenAI backend.",
-                (
-                    "Export OPENAI_API_KEY=..., pass --api-key, or point at a local "
-                    "endpoint with `--backend local --base-url <url>`."
-                ),
+                "Export OPENAI_API_KEY=..., pass --api-key, or use `--backend local`.",
             )
         _validate_input_files(args.inputs)
 

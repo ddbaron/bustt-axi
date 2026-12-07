@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from butts_cli.backend import transcribe_chunk_cached
-from butts_cli.cache import cache_options
+from butts_cli.cache import cache_options, load_cached_chunk
 from butts_cli.config import resolve_backend_config
 from butts_cli.media import chunk_file, chunk_reasons, should_chunk
 from butts_cli.models import ChunkInfo, ChunkTranscript, CliError, Segment
@@ -212,3 +213,26 @@ def test_chunk_cache_reuses_and_invalidates_on_backend_change(tmp_path: Path) ->
     )
     assert not fourth.cached
     assert backend.calls == 3
+
+
+def test_cached_chunk_normalizes_null_text(tmp_path: Path) -> None:
+    chunk_file = tmp_path / "chunk.webm"
+    chunk_file.write_bytes(b"audio")
+    chunk = ChunkInfo(path=chunk_file, start=0.0, end=1.0)
+    cache_path = tmp_path / "chunk-000.json"
+    cache_path.write_text(
+        json.dumps(
+            {
+                "metadata": {},
+                "language": "en",
+                "segments": [
+                    {"speaker": "SPEAKER_0", "start": 0.0, "end": 1.0, "text": None}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    transcript = load_cached_chunk(cache_path, {}, chunk, verbose=False)
+    assert transcript is not None
+    assert [segment.text for segment in transcript.segments] == [""]

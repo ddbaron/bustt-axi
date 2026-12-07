@@ -136,7 +136,7 @@ def _parse_cached_segments(raw_segments: Any) -> list[Segment] | None:
             speaker = str(item["speaker"])
             start = float(item["start"])
             end = float(item["end"])
-            text = str(item.get("text", "")).strip()
+            text = str(item.get("text") or "").strip()
             raw_speaker_val = item.get("raw_speaker")
             chunk_index_val = item.get("chunk_index")
             raw_speaker = str(raw_speaker_val) if raw_speaker_val is not None else None

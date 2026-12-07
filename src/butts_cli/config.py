@@ -179,7 +179,7 @@ def resolve_backend_config(
     raw_backend = (
         backend
         or env.get("BUTTS_BACKEND", "").strip()
-        or str(cfg.get("backend", "")).strip()
+        or str(cfg.get("backend") or "").strip()
         or "openai"
     ).lower()
     if raw_backend not in {"openai", "local"}:
@@ -195,7 +195,7 @@ def resolve_backend_config(
         (base_url.strip() if base_url else "")
         or env.get("BUTTS_BASE_URL", "").strip()
         or env.get("OPENAI_API_BASE", "").strip()
-        or str(cfg.get("base_url", "")).strip()
+        or str(cfg.get("base_url") or "").strip()
     )
     direct_transcriptions_url = env.get("OPENAI_AUDIO_TRANSCRIPTIONS_URL", "").strip()
 
@@ -218,23 +218,23 @@ def resolve_backend_config(
     resolved_model = (
         (model.strip() if model else "")
         or env.get("BUTTS_MODEL", "").strip()
-        or str(cfg.get("model", "")).strip()
+        or str(cfg.get("model") or "").strip()
         or default_model
     )
 
     # API key resolution (credentials stay on the endpoint they were configured for)
     explicit_key = (api_key.strip() if api_key else "") or env.get("BUTTS_API_KEY", "").strip()
-    config_url = str(cfg.get("base_url", "")).strip()
-    config_backend = str(cfg.get("backend", "")).strip().lower()
+    config_url = str(cfg.get("base_url") or "").strip()
+    config_backend = str(cfg.get("backend") or "").strip().lower()
     config_is_generic = not config_url and not config_backend
     config_matches_endpoint = (
         bool(config_url) and _build_transcriptions_url(config_url) == transcriptions_url
     ) or (
         not config_url
         and config_backend == raw_backend
-        and (config_backend != "openai" or uses_openai_host)
+        and (config_backend == "openai") == uses_openai_host
     )
-    config_key = str(cfg.get("api_key", "")).strip()
+    config_key = str(cfg.get("api_key") or "").strip()
     if not (config_matches_endpoint or (config_is_generic and uses_openai_host)):
         config_key = ""
     if uses_openai_host:
@@ -352,7 +352,7 @@ def effective_secrets(
         cfg, _ = load_config_file(config_path, environ=env, home=home)
     except Exception:
         cfg = {}
-    cfg_key = str(cfg.get("api_key", "")).strip()
+    cfg_key = str(cfg.get("api_key") or "").strip()
     if cfg_key and cfg_key not in found:
         found.append(cfg_key)
     return tuple(found)

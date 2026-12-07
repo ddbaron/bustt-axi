@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from butts_cli.backend import OpenAICompatibleBackend, parse_segments
-from butts_cli.config import resolve_backend_config
+from butts_cli.config import effective_secrets, resolve_backend_config
 from butts_cli.models import (
     DEFAULT_TRANSCRIPTION_MODEL,
     LOCAL_DEFAULT_MODEL,
@@ -371,6 +371,13 @@ def test_config_api_key_used_only_for_configured_non_openai_endpoint(tmp_path: P
     )
     assert cross_overridden.api_key == ""
 
+    cfg_file.write_text(
+        json.dumps({"backend": "openai", "api_key": "cfg-openai-backend-key"}),
+        encoding="utf-8",
+    )
+    configured_openai = resolve_backend_config(config_path=cfg_file, environ={})
+    assert configured_openai.api_key == "cfg-openai-backend-key"
+
 
 @pytest.mark.parametrize(
     ("kwargs", "environ"),
@@ -408,6 +415,78 @@ def test_openai_config_key_not_forwarded_to_overridden_non_openai_endpoint(
     ) as mock_post:
         OpenAICompatibleBackend(cfg).transcribe(ChunkInfo(path=chunk_file, start=0.0, end=1.0))
     assert mock_post.call_args.kwargs["headers"] == {}
+
+
+def test_non_openai_config_key_not_forwarded_to_openai_endpoint(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "config.json"
+    cfg_file.write_text(
+        json.dumps({"backend": "local", "api_key": "local-secret"}), encoding="utf-8"
+    )
+    cfg = resolve_backend_config(
+        base_url="https://api.openai.com/v1", config_path=cfg_file, environ={}, home=tmp_path
+    )
+    assert cfg.api_key == ""
+    assert cfg.require_api_key is True
+
+    ambient = resolve_backend_config(
+        base_url="https://api.openai.com/v1",
+        config_path=cfg_file,
+        environ={"OPENAI_API_KEY": "sk-ambient-openai-key"},
+        home=tmp_path,
+    )
+    assert ambient.api_key == "sk-ambient-openai-key"
+
+    chunk_file = tmp_path / "clip.webm"
+    chunk_file.write_bytes(b"fake-opus")
+    with patch(
+        "butts_cli.backend.requests.post",
+        return_value=_mock_response(
+            200,
+            {
+                "language": "en",
+                "segments": [{"start": 0.0, "end": 1.0, "text": "Hi"}],
+            },
+        ),
+    ) as mock_post:
+        OpenAICompatibleBackend(cfg).transcribe(ChunkInfo(path=chunk_file, start=0.0, end=1.0))
+    assert mock_post.call_args.kwargs["headers"] == {}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"backend": None},
+        {"base_url": None},
+        {"model": None},
+        {"api_key": None},
+    ],
+)
+def test_config_null_string_values_behave_like_unset(
+    tmp_path: Path, payload: dict
+) -> None:
+    cfg_file = tmp_path / "config.json"
+    cfg_file.write_text(json.dumps(payload), encoding="utf-8")
+
+    cfg = resolve_backend_config(config_path=cfg_file, environ={}, home=tmp_path)
+    assert cfg.name == "openai"
+    assert cfg.base_url == "https://api.openai.com/v1"
+    assert cfg.model == DEFAULT_TRANSCRIPTION_MODEL
+    assert cfg.api_key == ""
+    assert effective_secrets(config_path=cfg_file, environ={}) == ()
+
+
+def test_parse_segments_normalizes_null_text() -> None:
+    segments = parse_segments(
+        {"segments": [{"speaker": "SPEAKER_0", "start": 0.0, "end": 1.0, "text": None}]}
+    )
+    assert [segment.text for segment in segments] == [""]
+
+    empty_list = parse_segments(
+        {"text": None, "duration": 5.0, "segments": []},
+        default_speaker=UNLABELLED_SPEAKER,
+    )
+    assert empty_list == []
+    assert parse_segments({"text": None}, default_speaker=UNLABELLED_SPEAKER) == []
 
 
 @pytest.mark.parametrize(

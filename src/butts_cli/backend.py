@@ -65,7 +65,7 @@ def parse_segments(
                     speaker = str(raw_speaker_field)
                 start = float(segment["start"])
                 end = float(segment["end"])
-                text = str(segment.get("text", "")).strip()
+                text = str(segment.get("text") or "").strip()
                 raw_speaker_value = segment.get("raw_speaker")
                 chunk_index_value = segment.get("chunk_index")
             except (KeyError, TypeError, ValueError) as exc:
@@ -98,7 +98,7 @@ def parse_segments(
     if isinstance(raw_segments, list) and not raw_segments:
         # Empty segments list is valid (e.g., silence) unless non-diarized text fallback applies.
         if default_speaker is not None:
-            fallback_text = str(payload.get("text", "")).strip()
+            fallback_text = str(payload.get("text") or "").strip()
             if fallback_text:
                 duration = parse_non_negative_number(
                     payload.get("duration"),
@@ -116,8 +116,8 @@ def parse_segments(
                 ]
         return []
 
-    if default_speaker is not None and isinstance(payload.get("text"), str):
-        fallback_text = payload["text"].strip()
+    if default_speaker is not None:
+        fallback_text = str(payload.get("text") or "").strip()
         if not fallback_text:
             return []
         duration = parse_non_negative_number(

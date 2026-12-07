@@ -11,7 +11,7 @@ import pytest
 import toon_format
 
 from butts_cli import __version__
-from butts_cli.cli import main
+from butts_cli.cli import main, parse_args
 from butts_cli.models import ChunkInfo, ChunkPlan
 
 LOCAL_URL = "http://127.0.0.1:8080/v1"
@@ -119,6 +119,30 @@ def test_fast_preset_clamps_to_backend_chunk_limit(capsys: pytest.CaptureFixture
     )
     assert code_openai == 0
     assert toon_format.decode(out_openai)["max_chunk_seconds"] == 600
+
+
+def test_legacy_preset_respects_explicit_and_abbreviated_flags() -> None:
+    preset = parse_args(["--large-file-strategy", "legacy", "memo.mp4"])
+    assert preset.preprocess_audio == "never"
+    assert preset.chunking == "auto"
+
+    explicit = parse_args(
+        [
+            "--large-file-strategy",
+            "legacy",
+            "--preprocess",
+            "always",
+            "--chunk",
+            "none",
+            "memo.mp4",
+        ]
+    )
+    assert explicit.preprocess_audio == "always"
+    assert explicit.chunking == "none"
+
+    defaults = parse_args(["memo.mp4"])
+    assert defaults.preprocess_audio == "auto"
+    assert defaults.chunking == "auto"
 
 
 def test_base_url_credentials_never_reach_stdout(capsys: pytest.CaptureFixture[str]) -> None:

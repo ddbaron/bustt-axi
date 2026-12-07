@@ -13,13 +13,9 @@ This document orients any agentic contributor who touches this repo. It captures
 
 ## 2. ENVIRONMENT & DEPENDENCIES
 - **Python:** target 3.11+; repo pins `requires-python = ">=3.10"` but the maintained virtualenv uses 3.11 via `uv`.
-- **Virtualenv creation:**
+- **Create/install the environment (project + dev deps, editable):**
   ```bash
-  uv venv .venv
-  ```
-- **Install project + deps (editable):**
-  ```bash
-  uv pip install --python .venv/bin/python -e .
+  uv sync
   ```
 - **Activation (if needed):** `source .venv/bin/activate`. Prefer `uv run …` for one-off commands.
 - **Core runtime deps:** `requests>=2.32.3` and `toon-format>=1.2,<2`, plus **system-level ffmpeg/ffprobe** for audio preprocessing and chunking.
@@ -29,10 +25,6 @@ This document orients any agentic contributor who touches this repo. It captures
 - **Build wheel/sdist (checks packaging):**
   ```bash
   uv build
-  ```
-- **Install linting tools (optional but encouraged):**
-  ```bash
-  uv pip install --python .venv/bin/python ruff
   ```
 - **Lint all Python:**
   ```bash
@@ -134,7 +126,7 @@ uv run butts transcripts/recording.json --inspect-speakers
 
 ## 8. EXTENDING THE TOOLING
 - If you add new outputs (SRT/VTT, etc.), mirror existing helpers: parse once, format in dedicated functions, respect `--format` semantics.
-- Future tests should target chunk merging, rich speaker-map application, remap-only behavior, speaker inspection, strategy preset behavior, and CLI flag validation. Keep them fast (no real network); leverage patching like current manual verifications.
-- Any new dependencies must be added to `pyproject.toml` and installed via `uv pip install --python .venv/bin/python <dep>` to keep lockstep.
+- Tests cover chunk merging, rich speaker-map application, remap-only behavior, speaker inspection, strategy preset behavior, and CLI flag validation. Keep new tests fast (no real network), mocking only HTTP/subprocess boundaries.
+- Add new dependencies with `uv add <dep>` (or edit `pyproject.toml` and run `uv lock`), then commit the updated `uv.lock`; CI runs `uv sync --locked`.
 
 Stay within these guidelines and every agentic contributor will have a consistent, low-friction experience. Happy hacking!
