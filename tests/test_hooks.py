@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -57,6 +60,34 @@ def test_opencode_status_reports_unmanaged_plugin_without_failing(
         assert "unmanaged" in str(doc["error"])
         assert "--dry-run" not in str(doc["help"])
         assert plugin.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.parametrize("argv0", ["src/butts_cli/cli.py", "bustt-axi"])
+def test_hook_command_falls_back_to_a_runnable_module(
+    argv0: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", [str(tmp_path / argv0)])
+    code, _ = _run(["setup", "hooks", "--agent", "claude"], capsys)
+    assert code == 0
+
+    settings = json.loads((tmp_path / ".claude/settings.json").read_text(encoding="utf-8"))
+    command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    assert command.startswith(f"{shlex.quote(sys.executable)} -m butts_cli.cli")
+
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("BUTTS_", "OPENAI_"))
+    }
+    env["HOME"] = str(tmp_path)
+    result = subprocess.run(
+        command, shell=True, cwd=tmp_path, capture_output=True, text=True, env=env
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_hooks_help_follows_reported_status(

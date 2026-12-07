@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -462,7 +463,15 @@ def test_hooks_install_repair_and_remove(
     monkeypatch.chdir(tmp_path)
     path = tmp_path / relative_path
     argv = ["setup", "hooks", "--agent", agent]
-    monkeypatch.setattr(sys, "argv", [str(tmp_path / "old space" / "bustt-axi")])
+
+    def executable(name: str) -> Path:
+        script = tmp_path / name / "bustt-axi"
+        script.parent.mkdir()
+        script.write_text("#!/bin/sh\n", encoding="utf-8")
+        script.chmod(0o755)
+        return script
+
+    monkeypatch.setattr(sys, "argv", [str(executable("old space"))])
 
     def run(*flags: str) -> str:
         code, out, err = _run_cli([*argv, *flags], capsys)
@@ -476,12 +485,79 @@ def test_hooks_install_repair_and_remove(
     assert b"old space" in original
     assert run() == "already installed"
     assert path.read_bytes() == original
-    monkeypatch.setattr(sys, "argv", [str(tmp_path / "new space" / "bustt-axi")])
+    monkeypatch.setattr(sys, "argv", [str(executable("new space"))])
     assert run("--status") == "repair needed"
     assert run() == "repaired"
     assert b"new space" in path.read_bytes()
     assert run("--uninstall") == "removed"
     assert run("--status") == "not installed"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_output_permission_error_names_the_path_and_permissions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "memo.wav"
+    source.write_bytes(b"audio")
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o555)
+    try:
+        code, out, _ = _run_cli(
+            [str(source), "--out", str(locked / "out"), "--skip-existing"], capsys
+        )
+    finally:
+        locked.chmod(0o755)
+
+    doc = toon_format.decode(out)
+    assert code == 1
+    assert str(locked / "out") in str(doc["error"])
+    assert "Permission denied" in str(doc["error"])
+    assert "permissions" in str(doc["help"][0])
+    assert "Unexpected error" not in str(doc["error"])
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_transcript_read_error_names_the_path_and_permissions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    transcript = tmp_path / "call.json"
+    transcript.write_text('{"segments": []}', encoding="utf-8")
+    speaker_map = tmp_path / "map.json"
+    speaker_map.write_text('{"A": "Alice"}', encoding="utf-8")
+    transcript.chmod(0o000)
+    try:
+        code, out, _ = _run_cli(
+            [
+                str(transcript),
+                "--remap-only",
+                "--speaker-map",
+                str(speaker_map),
+                "--out",
+                str(tmp_path / "out"),
+            ],
+            capsys,
+        )
+    finally:
+        transcript.chmod(0o644)
+
+    doc = toon_format.decode(out)
+    assert code == 1
+    assert str(transcript) in str(doc["error"])
+    assert "Permission denied" in str(doc["error"])
+    assert "permissions" in str(doc["help"][0])
+    assert "Unexpected error" not in str(doc["error"])
+
+
+def test_unexpected_errors_keep_the_exception_detail(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with patch("butts_cli.axi.home_document", side_effect=RuntimeError("boom")):
+        code, out, _ = _run_cli([], capsys)
+
+    doc = toon_format.decode(out)
+    assert code == 1
+    assert "boom" in str(doc["error"])
 
 
 def test_offline_mode_rejects_unused_flags(capsys: pytest.CaptureFixture[str]) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import shutil
 import stat
@@ -44,12 +45,15 @@ def hooks_help_document() -> dict[str, object]:
 
 
 def _command() -> str:
-    """Use PATH only when it identifies the executable that is running."""
+    """Return a shell command that invokes this CLI."""
 
     executable = Path(sys.argv[0]).absolute()
     found = shutil.which(PROG)
-    binary = PROG if found and Path(found).resolve() == executable.resolve() else str(executable)
-    return shlex.quote(binary)
+    if found and Path(found).resolve() == executable.resolve():
+        return shlex.quote(PROG)
+    if executable.name == PROG and executable.is_file() and os.access(executable, os.X_OK):
+        return shlex.quote(str(executable))
+    return f"{shlex.quote(sys.executable)} -m butts_cli.cli"
 
 
 def _opencode_plugin(command: str) -> str:

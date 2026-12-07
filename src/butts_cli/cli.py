@@ -368,7 +368,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     from . import config, output
-    from .models import CliError, ExitCode
+    from .models import PROG, CliError, ExitCode
 
     api_key_flag, config_flag = _secret_inputs(raw_argv)
     secrets = config.effective_secrets(api_key=api_key_flag, config_path=config_flag)
@@ -377,11 +377,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return int(ExitCode.OK)
     except CliError as error:
         return output.write_error(error, secrets=secrets)
-    except Exception:
+    except OSError as exc:
+        failed = CliError(
+            ExitCode.FAILURE,
+            f"Filesystem operation failed: {exc}",
+            "Check the path and its permissions, then retry.",
+        )
+        return output.write_error(failed, secrets=secrets)
+    except Exception as exc:
         internal = CliError(
             ExitCode.FAILURE,
-            "Unexpected error while running bustt-axi.",
-            "Run `bustt-axi doctor` to check the configuration and local tooling.",
+            f"Unexpected error while running {PROG}: {exc}",
+            "Rerun with `--verbose` to see diagnostic details on stderr.",
         )
         return output.write_error(internal, secrets=secrets)
 
