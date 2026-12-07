@@ -129,47 +129,70 @@ def setup_hooks(args: Namespace) -> dict[str, object]:
         if path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink():
             raise ValueError("Integration path must stay inside the workspace")
         original = path.read_text(encoding="utf-8") if path.exists() else None
-        if args.agent == "opencode":
-            if original is not None and not original.startswith(_PLUGIN_MARKER):
-                raise ValueError("An unmanaged plugin already uses this path")
-            present = original is not None
-            replacement = _opencode_plugin(command)
-            removed = None
-        else:
-            present, replacement, without = _updated_json(original, command)
-            removed = json.dumps(without, indent=2) + "\n"
-
-        if args.status:
-            status = (
-                "installed"
-                if present and replacement == original
-                else ("repair needed" if present else "not installed")
-            )
-        elif args.uninstall:
-            status = "removed" if present else "not installed"
-            if present:
-                if removed is None:
-                    path.unlink()
-                else:
-                    _atomic_write(path, removed)
-        elif replacement == original:
-            status = "already installed"
-        else:
-            status = (
-                ("would repair" if present else "would install")
-                if args.dry_run
-                else ("repaired" if present else "installed")
-            )
-            if not args.dry_run:
-                _atomic_write(path, replacement)
     except (OSError, ValueError) as exc:
         raise failure(
             f"Cannot manage {args.agent} integration at {path}: {exc}",
-            f"Check the workspace file and permissions, then run "
-            f"`{PROG} setup hooks --agent {args.agent} --dry-run`.",
+            "Check the workspace file and permissions, then retry.",
         ) from exc
 
-    other = "--uninstall" if present and not args.uninstall else "--status"
+    blocked: str | None = None
+    present = original is not None
+    replacement: str | None = None
+    removed: str | None = None
+    if args.agent == "opencode":
+        if present and original is not None and not original.startswith(_PLUGIN_MARKER):
+            blocked = "unmanaged plugin present"
+        else:
+            replacement = _opencode_plugin(command)
+    else:
+        try:
+            present, replacement, without = _updated_json(original, command)
+            removed = json.dumps(without, indent=2) + "\n"
+        except ValueError as exc:
+            blocked = f"unmanaged settings present: {exc}"
+
+    if blocked is not None:
+        if not (args.status or args.dry_run):
+            hint = (
+                f"Remove or rename {path}, then retry."
+                if args.agent == "opencode"
+                else f"Fix the JSON in {path}, or move it aside, then retry."
+            )
+            raise failure(
+                f"Cannot manage {args.agent} integration at {path}: {blocked}.",
+                hint,
+            )
+        status = f"not installed ({blocked})"
+    elif args.status:
+        status = (
+            "installed"
+            if present and replacement == original
+            else ("repair needed" if present else "not installed")
+        )
+    elif args.uninstall:
+        status = "removed" if present else "not installed"
+        if present:
+            if removed is None:
+                path.unlink()
+            else:
+                _atomic_write(path, removed)
+    elif replacement == original:
+        status = "already installed"
+    else:
+        assert replacement is not None
+        status = (
+            ("would repair" if present else "would install")
+            if args.dry_run
+            else ("repaired" if present else "installed")
+        )
+        if not args.dry_run:
+            _atomic_write(path, replacement)
+
+    other = (
+        "--status"
+        if blocked is not None
+        else ("--uninstall" if present and not args.uninstall else "--status")
+    )
     doc: dict[str, object] = {
         "agent": args.agent,
         "path": str(path),

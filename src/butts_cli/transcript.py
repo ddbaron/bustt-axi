@@ -134,6 +134,35 @@ def check_overwrite(path: Path, overwrite: bool, skip_existing: bool, verbose: b
     return True
 
 
+def plan_output_writes(
+    inputs: Sequence[Path],
+    out_dir: Path,
+    formats: Sequence[str],
+    *,
+    overwrite: bool,
+    skip_existing: bool,
+    verbose: bool,
+) -> dict[Path, list[str]]:
+    """Assign each input its output paths and return the skipped ones per input."""
+
+    skipped_by_input: dict[Path, list[str]] = {}
+    owners: dict[Path, Path] = {}
+    for file_path in dict.fromkeys(inputs):
+        skipped = []
+        for kind in formats:
+            path = build_output_paths(out_dir, file_path)[kind]
+            owner = owners.setdefault(path, file_path)
+            if owner != file_path:
+                raise failure(
+                    f"Inputs {owner} and {file_path} share output {path}.",
+                    "Run the inputs separately with distinct --out directories.",
+                )
+            if not check_overwrite(path, overwrite, skip_existing, verbose):
+                skipped.append(str(path))
+        skipped_by_input[file_path] = skipped
+    return skipped_by_input
+
+
 def write_json_output(
     path: Path,
     file_path: Path,
@@ -188,14 +217,18 @@ def remap_existing_transcripts(
 
     ensure_output_dir(out_dir)
     formats = output_format.split("+")
+    skipped_outputs = plan_output_writes(
+        inputs,
+        out_dir,
+        formats,
+        overwrite=overwrite,
+        skip_existing=skip_existing,
+        verbose=verbose,
+    )
     results: list[dict[str, Any]] = []
     for transcript_path in inputs:
         outputs = build_output_paths(out_dir, transcript_path)
-        skipped = [
-            str(outputs[kind])
-            for kind in formats
-            if not check_overwrite(outputs[kind], overwrite, skip_existing, verbose)
-        ]
+        skipped = list(skipped_outputs[transcript_path])
         if len(skipped) == len(formats):
             results.append(
                 {

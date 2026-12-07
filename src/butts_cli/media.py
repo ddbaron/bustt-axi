@@ -38,7 +38,7 @@ def run_subprocess(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
     except subprocess.CalledProcessError as exc:
         raise failure(
             f"Could not read or process media (exit code {exc.returncode}).",
-            "Verify the input is readable with `bustt-axi doctor`, then retry with valid media.",
+            "Verify the input file is readable and valid media, then retry.",
         ) from exc
 
     return result

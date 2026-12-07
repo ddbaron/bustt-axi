@@ -20,6 +20,7 @@ from .transcript import (
     detect_language,
     ensure_output_dir,
     merge_chunk_segments,
+    plan_output_writes,
     write_json_output,
     write_txt_output,
 )
@@ -61,21 +62,14 @@ def run_transcription(
     )
 
     formats = output_format.split("+")
-    skipped_outputs: dict[Path, list[str]] = {}
-    output_owners: dict[Path, Path] = {}
-    for file_path in dict.fromkeys(inputs):
-        skipped = []
-        for kind in formats:
-            path = build_output_paths(out_dir, file_path)[kind]
-            previous = output_owners.setdefault(path, file_path)
-            if file_path != previous:
-                raise failure(
-                    f"Inputs {previous} and {file_path} share output {path}.",
-                    "Run the inputs separately with distinct --out directories.",
-                )
-            if not check_overwrite(path, overwrite, skip_existing, verbose):
-                skipped.append(str(path))
-        skipped_outputs[file_path] = skipped
+    skipped_outputs = plan_output_writes(
+        inputs,
+        out_dir,
+        formats,
+        overwrite=overwrite,
+        skip_existing=skip_existing,
+        verbose=verbose,
+    )
 
     pending = [path for path, skipped in skipped_outputs.items() if len(skipped) < len(formats)]
     if pending and backend_cfg.require_api_key and not backend_cfg.api_key:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,12 +12,28 @@ import pytest
 from butts_cli.backend import transcribe_chunk_cached
 from butts_cli.cache import cache_options, load_cached_chunk
 from butts_cli.config import resolve_backend_config
-from butts_cli.media import chunk_file, chunk_reasons, should_chunk
-from butts_cli.models import ChunkInfo, ChunkPlan, ChunkTranscript, CliError, Segment
+from butts_cli.media import chunk_file, chunk_reasons, run_subprocess, should_chunk
+from butts_cli.models import (
+    ChunkInfo,
+    ChunkPlan,
+    ChunkTranscript,
+    CliError,
+    ExitCode,
+    Segment,
+)
 from butts_cli.pipeline import run_transcription
 from butts_cli.transcript import detect_language, merge_chunk_segments
 
 LOCAL_URL = "http://127.0.0.1:8080/v1"
+
+
+def test_media_failure_hint_points_at_the_input_not_doctor() -> None:
+    with pytest.raises(CliError) as exc_info:
+        run_subprocess([sys.executable, "-c", "raise SystemExit(3)"])
+
+    assert exc_info.value.exit_code == ExitCode.FAILURE
+    assert "input file" in exc_info.value.help_line
+    assert "doctor" not in exc_info.value.help_line
 
 
 def test_chunk_reasons_and_should_chunk(tmp_path: Path) -> None:
@@ -270,6 +287,37 @@ def test_run_transcription_duration_uses_max_segment_end(tmp_path: Path) -> None
     assert transcript["pricing"]["estimated_cost_usd"] == pytest.approx(0.003)
     assert summary["files"][0]["duration_seconds"] == 30.0
     assert summary["estimated_cost_usd"] == pytest.approx(0.003)
+
+
+def test_run_transcription_rejects_inputs_that_share_an_output_path(tmp_path: Path) -> None:
+    inputs = []
+    for directory in ("a", "b"):
+        source = tmp_path / directory / "meeting.webm"
+        source.parent.mkdir()
+        source.write_bytes(b"audio")
+        inputs.append(source)
+    cfg = resolve_backend_config(api_key="test-key", environ={}, home=tmp_path)
+    out_dir = tmp_path / "out"
+
+    with pytest.raises(CliError) as exc_info:
+        run_transcription(
+            inputs=inputs,
+            out_dir=out_dir,
+            output_format="json+txt",
+            chunking="auto",
+            preprocess_audio="auto",
+            large_file_strategy="quality",
+            backend_cfg=cfg,
+            speaker_map=None,
+            apply_speaker_map=False,
+            overwrite=True,
+            skip_existing=False,
+            verbose=False,
+            started_at=0.0,
+        )
+
+    assert "share output" in exc_info.value.message
+    assert not [path for path in out_dir.iterdir() if path.suffix in {".json", ".txt"}]
 
 
 def test_chunk_cache_reuses_and_invalidates_on_backend_change(tmp_path: Path) -> None:
