@@ -27,7 +27,7 @@ cd bustt-axi
 # Install environment and dev tools via uv
 uv sync
 
-# Show live backend status and recent transcripts (AXI home view)
+# Show live backend status, recent transcripts, and session summaries (AXI home view)
 uv run bustt-axi
 
 # Transcribe with OpenAI diarization (default)
@@ -76,8 +76,9 @@ Environment overrides: `BUTTS_BACKEND`, `BUTTS_BASE_URL` (or `OPENAI_API_BASE`),
 
 ## AXI output
 
-Bare `bustt-axi` shows backend status and five recent JSON or TXT transcript
-files from `./transcripts`. Use `bustt-axi --full` for the complete list.
+Bare `bustt-axi` shows backend status, five recent JSON or TXT transcript
+files from `./transcripts`, and up to five recent session summaries captured
+by the opt-in hooks. Use `bustt-axi --full` for the complete transcript list.
 Transcription and remapping emit per-input rows with `input`, `written`,
 `skipped`, and `segments`, plus aggregate counts. Use `--fields speakers`
 for either operation, or `--fields speakers,duration_seconds,chunks` for
@@ -109,10 +110,27 @@ it. Rerun setup after moving the executable to repair its path. In Codex, trust
 the project and approve the hook in `/hooks`. If hooks are disabled, set
 `hooks = true` under `[features]` in Codex configuration.
 
-The integration reads the local home view and lists workspace transcript
-metadata. Transcript text remains in its output files, and those files become
-visible in the home view as soon as the CLI writes them. There is no need to
-capture agent conversation logs at session end.
+At session start, the integration shows the local home view with workspace
+transcript metadata and up to five recent session summaries. At session end,
+Claude Code and Codex call `bustt-axi context end` with their hook payload.
+OpenCode summarizes recent shell calls when the session goes idle or is deleted.
+Rerun setup to add capture to a workspace configured with an older version.
+
+Capture reads up to the last 4 MiB of the agent transcript locally and counts
+recognized shell invocations by operation (transcription, speaker inspection,
+or speaker remapping). Recognition is static and best effort: it does not count
+invocations behind shell keywords, loops, `time`, `nohup`, `command`, `exec`,
+`find -exec`, `xargs`, or `$(...)`; scripts whose quoting cannot be parsed are
+skipped rather than guessed. The OpenCode plugin tracks up to 32 candidate
+commands per session for up to 16 sessions in memory. Capture makes no network
+calls. The local database stores only counts, timestamps, and hashed workspace
+and session identifiers. It keeps the latest 50 summaries across workspaces.
+Command arguments and transcript text are never stored in the database.
+
+Use `bustt-axi context` to view recent summaries for the current workspace.
+Uninstall stops capture. To clear saved history across all workspaces, delete
+`$XDG_STATE_HOME/bustt-axi/sessions.sqlite3` (default location
+`~/.local/state/bustt-axi/sessions.sqlite3`).
 
 For on-demand discovery, install the bundled Agent Skill instead:
 
@@ -165,6 +183,8 @@ uv build
 - `src/butts_cli/cli.py` – CLI parsing, fast `--version` path, AXI dispatch and error handling.
 - `src/butts_cli/axi.py` – AXI home, help, doctor, and result summary documents.
 - `src/butts_cli/hooks.py` – Opt-in workspace session hooks for Claude, Codex, and OpenCode.
+- `src/butts_cli/invocations.py` – Shell command recognition and Codex exec literal extraction.
+- `src/butts_cli/sessionlog.py` – Local session-end capture and workspace-scoped summaries.
 - `src/butts_cli/backend.py` – Pluggable `TranscriptionBackend` and OpenAI-compatible HTTP client.
 - `src/butts_cli/config.py` – Backend configuration resolution (flags, env, config file).
 - `src/butts_cli/media.py` – FFmpeg/ffprobe probing, mono Opus preprocessing, and chunking.

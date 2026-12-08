@@ -16,7 +16,8 @@ uvx --from git+https://github.com/ddbaron/bustt-axi bustt-axi doctor
 uvx --from git+https://github.com/ddbaron/bustt-axi bustt-axi --help
 ```
 
-The bare command lists recent workspace transcripts and backend status. Use
-`--full` for the complete file list or to expand speaker inspection previews.
-Read live help for backend settings and offline remapping options. Structured
-results and errors use TOON on stdout. Full transcripts are JSON or TXT files.
+The bare command lists backend status, recent workspace transcripts, and
+session summaries. Use `--full` for the complete file list or to expand
+speaker inspection previews. Read live help for backend settings and offline
+remapping options. Structured results and errors use TOON on stdout. Full
+transcripts are JSON or TXT files.
