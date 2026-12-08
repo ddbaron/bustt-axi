@@ -21,7 +21,7 @@ from .models import (
     PROG,
     BackendConfig,
 )
-from .sessionlog import recent_sessions
+from .sessionlog import session_history_fields
 
 HOME_HELP = [
     f"{PROG} <file.webm> --out transcripts --format json+txt",
@@ -106,8 +106,7 @@ def home_document(
         doc["transcripts_count"] = f"{len(recent)} of {total} total in ./transcripts"
         doc["transcripts"] = recent
 
-    if sessions := recent_sessions(root):
-        doc["recent_sessions"] = sessions
+    doc.update(session_history_fields(root))
 
     if len(recent) < total:
         doc["help"] = [*HOME_HELP, f"{PROG} --full -- show all {total} transcript files"]
@@ -207,6 +206,10 @@ def context_help_document() -> dict[str, object]:
     return {
         "usage": f"{PROG} context [end]",
         "description": "Show recent activity summaries for this workspace.",
+        "output": (
+            "Shows recent_sessions: 0 when there is no activity, or "
+            "recent_sessions_warning when history cannot be read."
+        ),
         "operations": [
             "end: read hook JSON from stdin and record local command counts silently",
         ],
