@@ -21,6 +21,7 @@ from .models import (
     PROG,
     BackendConfig,
 )
+from .sessionlog import recent_sessions
 
 HOME_HELP = [
     f"{PROG} <file.webm> --out transcripts --format json+txt",
@@ -105,6 +106,9 @@ def home_document(
         doc["transcripts_count"] = f"{len(recent)} of {total} total in ./transcripts"
         doc["transcripts"] = recent
 
+    if sessions := recent_sessions(root):
+        doc["recent_sessions"] = sessions
+
     if len(recent) < total:
         doc["help"] = [*HOME_HELP, f"{PROG} --full -- show all {total} transcript files"]
     else:
@@ -116,7 +120,9 @@ def help_document() -> dict[str, object]:
     """Concise AXI reference document for `bustt-axi --help`."""
 
     return {
-        "usage": f"{PROG} [options] <inputs...> | {PROG} doctor | {PROG} setup hooks",
+        "usage": (
+            f"{PROG} [options] <inputs...> | {PROG} doctor | {PROG} setup hooks | {PROG} context"
+        ),
         "description": (
             "Transcribe audio/video files into JSON and/or TXT using OpenAI "
             "diarization or a configurable local OpenAI-compatible STT endpoint."
@@ -130,6 +136,7 @@ def help_document() -> dict[str, object]:
                 "re-label speakers without an API call"
             ),
             f"{PROG} setup hooks -- manage opt-in workspace session integrations",
+            f"{PROG} context -- show recent workspace session activity",
             f"{PROG} doctor -- verify local backend config, credentials, and ffmpeg",
         ],
         "flags": [
@@ -191,6 +198,19 @@ def help_document() -> dict[str, object]:
             ),
             f"{PROG} transcripts/meeting.json --inspect-speakers",
         ],
+    }
+
+
+def context_help_document() -> dict[str, object]:
+    """Reference for the local session history commands."""
+
+    return {
+        "usage": f"{PROG} context [end]",
+        "description": "Show recent activity summaries for this workspace.",
+        "operations": [
+            "end: read hook JSON from stdin and record local command counts silently",
+        ],
+        "help": [f"{PROG} setup hooks --help", PROG],
     }
 
 

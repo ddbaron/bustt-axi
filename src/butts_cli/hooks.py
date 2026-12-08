@@ -28,7 +28,7 @@ def hooks_help_document() -> dict[str, object]:
 
     return {
         "usage": f"{PROG} setup hooks --agent claude|codex|opencode [operation]",
-        "description": "Manage workspace-local session context for the current directory.",
+        "description": "Manage workspace-local session context and activity capture.",
         "flags": [
             "--agent claude|codex|opencode: required target",
             "--status: report the managed integration without writing",
@@ -61,51 +61,64 @@ def _opencode_plugin(command: str) -> str:
     # time so subsequent requests can see transcripts created during the same session.
     return (
         _PLUGIN_MARKER
-        + f"""export const BusttAxi = async ({{ $, directory }}) => ({{
-  "experimental.chat.system.transform": async (_input, output) => {{
-    const result = await $`sh -c ${{{json.dumps(command)}}}`.cwd(directory).quiet().nothrow()
-    if (result.exitCode === 0) output.system.push(result.text())
-  }},
-}})
+        + f"""export const BusttAxi = async ({{ $, directory }}) => {{
+  const sessions = new Map()
+  return {{
+    "experimental.chat.system.transform": async (_input, output) => {{
+      const result = await $`sh -c ${{{json.dumps(command)}}}`.cwd(directory).quiet().nothrow()
+      if (result.exitCode === 0) output.system.push(result.text())
+    }},
+    "tool.execute.after": async (input) => {{
+      const command = input.args?.command
+      if (input.tool !== "bash" || typeof command !== "string" ||
+          command.length > 16384 || !command.includes("bustt-axi")) return
+      const commands = sessions.get(input.sessionID) ?? []
+      sessions.delete(input.sessionID)
+      sessions.set(input.sessionID, [...commands.slice(-31), command])
+      if (sessions.size > 16) sessions.delete(sessions.keys().next().value)
+    }},
+    event: async ({{ event }}) => {{
+      const id = event.properties?.sessionID ?? event.properties?.info?.id
+      if (event.type !== "session.idle" && event.type !== "session.deleted") return
+      const commands = sessions.get(id)
+      if (!commands) return
+      if (event.type === "session.deleted") sessions.delete(id)
+      const payload = JSON.stringify({{ session_id: id, commands }})
+      const capture = {json.dumps(command + " context end")}
+      await $`sh -c ${{capture}} < ${{new Response(payload)}}`.cwd(directory).quiet().nothrow()
+    }},
+  }}
+}}
 """
     )
 
 
 def _managed_hook(entry: object) -> bool:
     if not isinstance(entry, dict):
-        raise ValueError("SessionStart hooks must contain objects")
+        raise ValueError("Hooks must contain objects")
     command = entry.get("command")
     return isinstance(command, str) and command.endswith(f" {_MARKER}")
 
 
-def _updated_json(original: str | None, command: str) -> tuple[bool, str, dict[str, object]]:
-    """Remove managed commands while retaining unrelated hook groups and settings."""
-
-    settings = {} if original is None else json.loads(original)
-    if not isinstance(settings, dict):
-        raise ValueError("Expected a JSON object")
-    hooks = settings.get("hooks", {})
-    if not isinstance(hooks, dict):
-        raise ValueError("Expected hooks to be a JSON object")
-    groups = hooks.get("SessionStart", [])
+def _update_event(
+    groups: object, event: str, command: str
+) -> tuple[list[dict], list[dict], list[dict], dict]:
     if not isinstance(groups, list):
-        raise ValueError("Expected SessionStart to be a JSON array")
+        raise ValueError(f"Expected {event} to be a JSON array")
     entry = {"type": "command", "command": f"{command} {_MARKER}"}
     installed_groups = []
     cleaned_groups = []
     managed = []
-    updated = False
     for group in groups:
         if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-            raise ValueError("Expected a SessionStart group with a hooks array")
+            raise ValueError(f"Expected a {event} group with a hooks array")
         installed_hooks = []
         cleaned_hooks = []
         for hook in group["hooks"]:
             if _managed_hook(hook):
-                managed.append(hook)
-                if not updated:
+                if not managed:
                     installed_hooks.append(entry)
-                    updated = True
+                managed.append(hook)
             else:
                 installed_hooks.append(hook)
                 cleaned_hooks.append(hook)
@@ -114,14 +127,41 @@ def _updated_json(original: str | None, command: str) -> tuple[bool, str, dict[s
         if cleaned_hooks or not group["hooks"]:
             cleaned_groups.append({**group, "hooks": cleaned_hooks})
 
-    if not updated:
+    if not managed:
         installed_groups.append({"hooks": [entry]})
 
-    without = {**settings, "hooks": {**hooks, "SessionStart": cleaned_groups}}
-    installed = {**settings, "hooks": {**hooks, "SessionStart": installed_groups}}
-    replacement = original if managed == [entry] else json.dumps(installed, indent=2) + "\n"
+    return installed_groups, cleaned_groups, managed, entry
+
+
+def _updated_json(original: str | None, command: str) -> tuple[bool, str, dict[str, object]]:
+    """Update both events while retaining unrelated hook groups and settings."""
+
+    settings = {} if original is None else json.loads(original)
+    if not isinstance(settings, dict):
+        raise ValueError("Expected a JSON object")
+    hooks = settings.get("hooks", {})
+    if not isinstance(hooks, dict):
+        raise ValueError("Expected hooks to be a JSON object")
+
+    installed, without = hooks.copy(), hooks.copy()
+    present, current = False, True
+    for event, suffix in (("SessionStart", ""), ("SessionEnd", " context end")):
+        groups, cleaned, managed, entry = _update_event(
+            hooks.get(event, []), event, command + suffix
+        )
+        installed[event] = groups
+        if cleaned:
+            without[event] = cleaned
+        elif managed:
+            without.pop(event, None)
+        present = present or bool(managed)
+        current = current and managed == [entry]
+
+    replacement = (
+        original if current else json.dumps({**settings, "hooks": installed}, indent=2) + "\n"
+    )
     assert replacement is not None
-    return bool(managed), replacement, without
+    return present, replacement, {**settings, "hooks": without}
 
 
 def _atomic_write(path: Path, content: str) -> None:

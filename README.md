@@ -109,10 +109,24 @@ it. Rerun setup after moving the executable to repair its path. In Codex, trust
 the project and approve the hook in `/hooks`. If hooks are disabled, set
 `hooks = true` under `[features]` in Codex configuration.
 
-The integration reads the local home view and lists workspace transcript
-metadata. Transcript text remains in its output files, and those files become
-visible in the home view as soon as the CLI writes them. There is no need to
-capture agent conversation logs at session end.
+At session start, the integration shows the local home view with workspace
+transcript metadata and up to five recent session summaries. At session end,
+Claude Code and Codex call `bustt-axi context end` with their hook payload.
+OpenCode summarizes recent shell calls when the session goes idle or is deleted.
+Rerun setup to add capture to a workspace configured with an older version.
+
+Capture reads up to the last 4 MiB of the agent transcript locally and counts
+recognized shell invocations by operation (transcription, speaker inspection,
+or speaker remapping). The OpenCode plugin tracks up to 32 candidate commands
+per session for up to 16 sessions in memory. Capture makes no network calls.
+The local database stores only counts, timestamps, and hashed workspace and
+session identifiers. It keeps the latest 50 summaries across workspaces.
+Command arguments and transcript text are never stored in the database.
+
+Use `bustt-axi context` to view recent summaries for the current workspace.
+Uninstall stops capture. To clear saved history across all workspaces, delete
+`$XDG_STATE_HOME/bustt-axi/sessions.sqlite3` (default location
+`~/.local/state/bustt-axi/sessions.sqlite3`).
 
 For on-demand discovery, install the bundled Agent Skill instead:
 

@@ -60,6 +60,10 @@ def build_parser(command: str = "") -> argparse.ArgumentParser:
             parser.flags.append(flag)
         return parser
 
+    if command == "context":
+        parser.add_argument("operation", choices=("end",), nargs="?")
+        return parser
+
     if command not in ("--inspect-speakers", "--remap-only"):
         add("--backend", choices=("openai", "local"))
         add("--base-url")
@@ -250,6 +254,20 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
             )
         )
         output.write_document(doc, secrets=secrets)
+        return
+
+    if command == "context":
+        from .sessionlog import capture_session, recent_sessions
+
+        if wants_help:
+            output.write_document(axi.context_help_document(), secrets=secrets)
+        elif build_parser("context").parse_args(rest).operation == "end":
+            if not sys.stdin.isatty():
+                capture_session(sys.stdin.buffer, Path.cwd())
+        else:
+            sessions = recent_sessions(Path.cwd())
+            doc = {"recent_sessions": sessions, "help": [f"{PROG} context --help", PROG]}
+            output.write_document(doc, secrets=secrets)
         return
 
     if command == "setup":

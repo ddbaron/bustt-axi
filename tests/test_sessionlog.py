@@ -1,0 +1,212 @@
+"""Exercise the public capture and context commands with representative hook payloads."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+from collections.abc import Callable
+from contextlib import closing
+from io import BytesIO
+from pathlib import Path
+
+import pytest
+import toon_format
+
+from butts_cli.cli import main
+
+
+def _capture(command: str, payload: dict, cwd: Path) -> None:
+    result = subprocess.run(
+        command, shell=True, input=json.dumps(payload), cwd=cwd, capture_output=True, text=True
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+def _claude_call(command: str) -> dict:
+    return {
+        "type": "assistant",
+        "message": {
+            "content": [{"type": "tool_use", "name": "Bash", "input": {"command": command}}]
+        },
+    }
+
+
+def _codex_call(command: str) -> dict:
+    return {
+        "type": "response_item",
+        "payload": {
+            "type": "function_call",
+            "name": "exec_command",
+            "arguments": json.dumps({"cmd": command}),
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("agent", "settings_path", "call"),
+    [
+        ("claude", ".claude/settings.json", _claude_call),
+        ("codex", ".codex/hooks.json", _codex_call),
+    ],
+)
+def test_session_end_hook_surfaces_only_workspace_counts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    agent: str,
+    settings_path: str,
+    call: Callable[[str], dict],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["test"])
+    state = tmp_path / "local"
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    settings = tmp_path / settings_path
+    settings.parent.mkdir()
+    other_end = {"matcher": "other", "hooks": [{"type": "command", "command": "existing"}]}
+    old_start = {"hooks": [{"type": "command", "command": "old # bustt-axi workspace home"}]}
+    settings.write_text(
+        json.dumps({"hooks": {"SessionStart": [old_start], "SessionEnd": [other_end]}}),
+        encoding="utf-8",
+    )
+    setup = ["setup", "hooks", "--agent", agent]
+    assert main([*setup, "--status"]) == 0
+    assert toon_format.decode(capsys.readouterr().out)["status"] == "repair needed"
+    assert main(setup) == 0
+    assert toon_format.decode(capsys.readouterr().out)["status"] == "repaired"
+    assert not state.exists()
+
+    hooks = json.loads(settings.read_text(encoding="utf-8"))["hooks"]
+    end = hooks["SessionEnd"][1]["hooks"][0]["command"]
+    start = hooks["SessionStart"][0]["hooks"][0]["command"]
+    transcript = tmp_path / "private.jsonl"
+    records = [
+        call("uv run bustt-axi --api-key private-key private-input.webm"),
+        call("/bin/zsh -lc 'bustt-axi private-input.json --inspect-speakers'"),
+        call("echo '&& bustt-axi private-input.webm'"),
+        call("bustt-axi doctor"),
+        {"type": "user", "message": {"content": "bustt-axi private-chat"}},
+    ]
+    transcript.write_text("bad json\n" + "\n".join(map(json.dumps, records)), encoding="utf-8")
+    payload = {"session_id": "private-id", "transcript_path": str(transcript)}
+    _capture(end, payload, tmp_path)
+    _capture(end, payload, tmp_path)
+
+    result = subprocess.run(start, shell=True, cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    sessions = toon_format.decode(result.stdout)["recent_sessions"]
+    assert len(sessions) == 1
+    assert {key: value for key, value in sessions[0].items() if key != "captured_at"} == {
+        "transcribe": 1,
+        "inspect-speakers": 1,
+        "remap-only": 0,
+    }
+    db = state / "bustt-axi/sessions.sqlite3"
+    assert b"private-" not in db.read_bytes()
+    assert os.stat(db.parent).st_mode & 0o077 == 0
+
+    workspace = tmp_path / "another"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    assert main(["context"]) == 0
+    assert toon_format.decode(capsys.readouterr().out)["recent_sessions"] == []
+    monkeypatch.chdir(tmp_path)
+    assert main([*setup, "--uninstall"]) == 0
+    assert json.loads(settings.read_text(encoding="utf-8"))["hooks"] == {"SessionEnd": [other_end]}
+
+
+def test_session_history_is_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    from butts_cli.sessionlog import capture_session, recent_sessions
+
+    for session in range(55):
+        payload = {"session_id": str(session), "commands": ["bustt-axi --remap-only private.json"]}
+        capture_session(BytesIO(json.dumps(payload).encode()), tmp_path)
+    db = tmp_path / "bustt-axi/sessions.sqlite3"
+    with closing(sqlite3.connect(db)) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM sessions").fetchone() == (50,)
+    recent = recent_sessions(tmp_path)
+    assert len(recent) == 5
+    assert all(session["remap-only"] == 1 for session in recent)
+
+
+def test_missing_or_unrelated_session_payload_does_not_create_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from butts_cli.sessionlog import capture_session
+
+    state = tmp_path / "state"
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    for payload in (
+        b"not JSON",
+        b'{"session_id":"missing","transcript_path":"gone.jsonl"}',
+        b'{"session_id":"unrelated","commands":["echo bustt-axi input.webm"]}',
+    ):
+        capture_session(BytesIO(payload), tmp_path)
+    assert not state.exists()
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node is needed to execute the plugin")
+def test_opencode_idle_captures_and_uninstall_removes_plugin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["test"])
+    setup = ["setup", "hooks", "--agent", "opencode"]
+    assert main(setup) == 0
+    capsys.readouterr()
+    plugin = tmp_path / ".opencode/plugins/bustt-axi.js"
+    runner = tmp_path / "runner.mjs"
+    runner.write_text(
+        """
+import { spawnSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+
+const source = readFileSync(process.argv[2]).toString("base64")
+const { BusttAxi } = await import("data:text/javascript;base64," + source)
+// Adapter for the Bun shell boundary. Run the generated command with its actual stdin.
+function shell(parts, command, input) {
+  if (parts[0] !== "sh -c ") throw Error("Unexpected shell command")
+  return {
+    cwd(directory) { this.directory = directory; return this },
+    quiet() { return this },
+    async nothrow() {
+      const result = spawnSync("sh", ["-c", command], {
+        cwd: this.directory, input: input ? await input.text() : "", encoding: "utf8"
+      })
+      if (result.status !== 0) throw Error(result.stderr)
+      return { exitCode: result.status, text: () => result.stdout }
+    },
+  }
+}
+const hooks = await BusttAxi({ $: shell, directory: process.cwd() })
+await hooks["tool.execute.after"]({
+  tool: "bash", sessionID: "one", args: { command: "bustt-axi --remap-only local.json" }
+})
+await hooks.event({ event: { type: "session.idle", properties: { sessionID: "two" } } })
+const before = { system: [] }
+await hooks["experimental.chat.system.transform"]({}, before)
+if (before.system[0].includes("recent_sessions")) throw Error("Captured the wrong session")
+await hooks.event({ event: { type: "session.idle", properties: { sessionID: "one" } } })
+await hooks.event({ event: { type: "session.deleted", properties: { info: { id: "one" } } } })
+const after = { system: [] }
+await hooks["experimental.chat.system.transform"]({}, after)
+process.stdout.write(after.system[0])
+""",
+        encoding="utf-8",
+    )
+    result = subprocess.run(["node", runner, plugin], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    sessions = toon_format.decode(result.stdout)["recent_sessions"]
+    assert len(sessions) == 1
+    assert sessions[0]["remap-only"] == 1
+    assert main([*setup, "--status"]) == 0
+    assert toon_format.decode(capsys.readouterr().out)["status"] == "installed"
+    assert main([*setup, "--uninstall"]) == 0
+    assert not plugin.exists()
