@@ -87,9 +87,13 @@ def _heredoc_delimiters(line: str, quote: str = "") -> tuple[list[tuple[str, boo
             if char == "\\" and quote != "'":
                 index += 2
                 continue
-            if char == quote:
+            if char == quote[-1]:
                 quote = ""
             index += 1
+            continue
+        if char == "$" and line.startswith("$'", index):
+            quote = "$'"
+            index += 2
             continue
         if char in "'\"`":
             quote = char
@@ -113,7 +117,10 @@ def _heredoc_delimiters(line: str, quote: str = "") -> tuple[list[tuple[str, boo
                 arithmetic -= 1
             index += 1
             continue
-        if not line.startswith("<<", index) or line.startswith("<<<", index):
+        if line.startswith("<<<", index):
+            index += 3
+            continue
+        if not line.startswith("<<", index):
             index += 1
             continue
         index += 2
@@ -164,10 +171,46 @@ def _without_heredocs(command: str) -> str:
     return "\n".join(kept)
 
 
+def _without_comments(command: str) -> str:
+    """Remove shell comments while preserving command line boundaries."""
+    kept: list[str] = []
+    quote = ""
+    for line in command.splitlines():
+        index = 0
+        while index < len(line):
+            char = line[index]
+            if quote:
+                if char == "\\" and quote != "'":
+                    index += 2
+                    continue
+                if char == quote[-1]:
+                    quote = ""
+                index += 1
+                continue
+            if char == "$" and line.startswith("$'", index):
+                quote = "$'"
+                index += 2
+                continue
+            if char in "'\"`":
+                quote = char
+                index += 1
+                continue
+            if char == "\\":
+                index += 2
+                continue
+            if char == "#" and (index == 0 or line[index - 1] in " \t;&|()<>"):
+                line = line[:index]
+                break
+            index += 1
+        kept.append(line)
+    return "\n".join(kept)
+
+
 def _tokenize(command: str) -> list[str] | None:
     lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|\n")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
+    lexer.commenters = ""
     try:
         return list(lexer)
     except ValueError:
@@ -191,7 +234,8 @@ def _command_modes(command: str, depth: int = 0) -> Iterator[str]:
     """Recognize direct invocations and the common shell and uv wrappers."""
     if not command or len(command) > _COMMAND_LIMIT or depth > 2:
         return
-    tokens = _command_tokens(_without_heredocs(command.replace("\\\n", "")))
+    command = _without_comments(_without_heredocs(command))
+    tokens = _command_tokens(command.replace("\\\n", ""))
     start = 0
     for index, token in enumerate([*tokens, ";"]):
         if token.strip("\n") in {"", ";", "&&", "||", "|", "&"}:

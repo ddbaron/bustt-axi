@@ -195,13 +195,23 @@ def test_wrapped_invocations_are_captured(
         ),
         'git commit -m "subject\nuv run bustt-axi not-run.webm"',
         'git commit -m "subject\ncat <<EOF\nuv run bustt-axi not-run.webm"\nbustt-axi real.webm',
+        'grep foo <<< "text"\nuv run bustt-axi in.webm',
+        'cat <<< "bustt-axi not-run.webm"\nbustt-axi real.webm',
+        (
+            "printf '%s\\n' $'It\\'s fine'\ncat <<EOF\n"
+            "uv run bustt-axi not-run.webm\nEOF\nbustt-axi real.webm"
+        ),
+        "cat > notes.txt <<'EOF'\nend of line \\\nEOF\nbustt-axi real.webm",
+        "echo done # step 1\nuv run bustt-axi in.webm",
+        "echo $((16#ff))\nbustt-axi real.webm",
+        "echo done # && uv run bustt-axi not-run.webm",
     ]
     capture_session(
         BytesIO(json.dumps({"session_id": "wrapped", "commands": commands}).encode()), tmp_path
     )
 
     assert main(["context"]) == 0
-    assert _counts(capsys) == {"transcribe": 5, "inspect-speakers": 1, "remap-only": 2}
+    assert _counts(capsys) == {"transcribe": 11, "inspect-speakers": 1, "remap-only": 2}
 
 
 def test_session_history_is_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
