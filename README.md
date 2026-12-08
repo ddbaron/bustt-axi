@@ -182,6 +182,7 @@ uv build
 - `src/butts_cli/cli.py` – CLI parsing, fast `--version` path, AXI dispatch and error handling.
 - `src/butts_cli/axi.py` – AXI home, help, doctor, and result summary documents.
 - `src/butts_cli/hooks.py` – Opt-in workspace session hooks for Claude, Codex, and OpenCode.
+- `src/butts_cli/invocations.py` – Shell command recognition and Codex exec literal extraction.
 - `src/butts_cli/sessionlog.py` – Local session-end capture and workspace-scoped summaries.
 - `src/butts_cli/backend.py` – Pluggable `TranscriptionBackend` and OpenAI-compatible HTTP client.
 - `src/butts_cli/config.py` – Backend configuration resolution (flags, env, config file).
