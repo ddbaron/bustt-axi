@@ -27,7 +27,7 @@ cd bustt-axi
 # Install environment and dev tools via uv
 uv sync
 
-# Show live backend status and recent transcripts (AXI home view)
+# Show live backend status, recent transcripts, and session summaries (AXI home view)
 uv run bustt-axi
 
 # Transcribe with OpenAI diarization (default)
@@ -118,13 +118,14 @@ Rerun setup to add capture to a workspace configured with an older version.
 
 Capture reads up to the last 4 MiB of the agent transcript locally and counts
 recognized shell invocations by operation (transcription, speaker inspection,
-or speaker remapping). Recognition is static and best effort; scripts whose
-quoting cannot be parsed are skipped rather than guessed. The OpenCode plugin
-tracks up to 32 candidate commands per session for up to 16 sessions in memory.
-Capture makes no network calls. The local database stores only counts,
-timestamps, and hashed workspace and session identifiers. It keeps the latest
-50 summaries across workspaces. Command arguments and transcript text are never
-stored in the database.
+or speaker remapping). Recognition is static and best effort: it does not count
+invocations behind shell keywords, loops, `time`, `nohup`, `command`, `exec`,
+`find -exec`, `xargs`, or `$(...)`; scripts whose quoting cannot be parsed are
+skipped rather than guessed. The OpenCode plugin tracks up to 32 candidate
+commands per session for up to 16 sessions in memory. Capture makes no network
+calls. The local database stores only counts, timestamps, and hashed workspace
+and session identifiers. It keeps the latest 50 summaries across workspaces.
+Command arguments and transcript text are never stored in the database.
 
 Use `bustt-axi context` to view recent summaries for the current workspace.
 Uninstall stops capture. To clear saved history across all workspaces, delete

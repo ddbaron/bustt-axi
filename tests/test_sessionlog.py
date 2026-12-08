@@ -15,8 +15,14 @@ from pathlib import Path
 
 import pytest
 import toon_format
+from support import isolate_user_environment
 
 from butts_cli.cli import main
+
+
+@pytest.fixture(autouse=True)
+def _isolated_user_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    isolate_user_environment(tmp_path, monkeypatch)
 
 
 def _capture(command: str, payload: dict, cwd: Path) -> None:
@@ -150,7 +156,18 @@ _CODEX_ROW_CASES = [
         ),
         {},
     ),
-    (_codex_exec('// cmd:"bustt-axi fake.webm"\n'), {}),
+    (
+        _codex_exec("const s = 'await tools.exec_command({cmd:\"bustt-axi fake.webm\"})'"),
+        {},
+    ),
+    (_codex_exec('// tools.exec_command({cmd:"bustt-axi fake.webm"})'), {}),
+    (
+        _codex_exec(
+            'tools.exec_command({cmd:"bustt-axi real.json --inspect-speakers", '
+            '/* cmd:"bustt-axi fake.json --remap-only" */})'
+        ),
+        {"inspect-speakers": 1},
+    ),
 ]
 
 _WRAPPED_COMMAND_CASES = [

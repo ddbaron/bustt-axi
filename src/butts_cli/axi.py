@@ -128,7 +128,7 @@ def help_document() -> dict[str, object]:
             "diarization or a configurable local OpenAI-compatible STT endpoint."
         ),
         "modes": [
-            f"{PROG} -- show live backend status and recent transcripts in ./transcripts",
+            f"{PROG} -- show backend status, recent transcripts, and session summaries",
             f"{PROG} <media...> [options] -- transcribe audio/video files",
             f"{PROG} <transcript.json...> --inspect-speakers -- summarize speaker labels by chunk",
             (
