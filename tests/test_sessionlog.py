@@ -185,13 +185,23 @@ def test_wrapped_invocations_are_captured(
         "env -u OPENAI_API_KEY uv run --python 3.11 bustt-axi in.webm",
         "OPENAI_API_KEY=sk-your-key \\\nuv run bustt-axi in.webm",
         "echo 'bustt-axi in.webm'",
+        (
+            "cat > notes.md <<'EOF'\nIt's fine.\nEOF\n"
+            "uv run bustt-axi interview.webm --out transcripts"
+        ),
+        (
+            "cat > notes.md <<'EOF'\nuv run bustt-axi not-run.webm\nEOF\n"
+            "bustt-axi real.json --remap-only"
+        ),
+        'git commit -m "subject\nuv run bustt-axi not-run.webm"',
+        'git commit -m "subject\ncat <<EOF\nuv run bustt-axi not-run.webm"\nbustt-axi real.webm',
     ]
     capture_session(
         BytesIO(json.dumps({"session_id": "wrapped", "commands": commands}).encode()), tmp_path
     )
 
     assert main(["context"]) == 0
-    assert _counts(capsys) == {"transcribe": 3, "inspect-speakers": 1, "remap-only": 1}
+    assert _counts(capsys) == {"transcribe": 5, "inspect-speakers": 1, "remap-only": 2}
 
 
 def test_session_history_is_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

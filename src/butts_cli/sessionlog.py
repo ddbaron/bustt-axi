@@ -76,17 +76,122 @@ def _database() -> Path:
     return root / PROG / "sessions.sqlite3"
 
 
+def _heredoc_delimiters(line: str, quote: str = "") -> tuple[list[tuple[str, bool]], str]:
+    """Return the heredoc delimiters opened on one command line and any open quote."""
+    delimiters: list[tuple[str, bool]] = []
+    arithmetic = 0
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if quote:
+            if char == "\\" and quote != "'":
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char in "'\"`":
+            quote = char
+            index += 1
+            continue
+        if char == "\\":
+            index += 2
+            continue
+        if char == "#" and (index == 0 or line[index - 1] in " \t;&|()<>"):
+            break
+        if line.startswith("$((", index) or (
+            line.startswith("((", index) and (index == 0 or line[index - 1] in " \t;&|")
+        ):
+            arithmetic += 1
+            index += 2
+            continue
+        if arithmetic:
+            if char == "(":
+                arithmetic += 1
+            elif char == ")":
+                arithmetic -= 1
+            index += 1
+            continue
+        if not line.startswith("<<", index) or line.startswith("<<<", index):
+            index += 1
+            continue
+        index += 2
+        strip_tabs = line.startswith("-", index)
+        if strip_tabs:
+            index += 1
+        while index < len(line) and line[index] in " \t":
+            index += 1
+        if index >= len(line):
+            break
+        if line[index] in "'\"":
+            closing = line.find(line[index], index + 1)
+            if closing < 0:
+                break
+            delimiter, index = line[index + 1 : closing], closing + 1
+        else:
+            start = index
+            if line[index] == "\\":
+                index += 1
+            while index < len(line) and line[index] not in " \t;&|<>()":
+                index += 1
+            delimiter = line[start:index].lstrip("\\")
+        if delimiter:
+            delimiters.append((delimiter, strip_tabs))
+    return delimiters, quote
+
+
+def _without_heredocs(command: str) -> str:
+    """Remove heredoc bodies so their text is not treated as shell commands."""
+    lines = command.splitlines()
+    kept: list[str] = []
+    quote = ""
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        kept.append(line)
+        pending, quote = _heredoc_delimiters(line, quote)
+        if pending:
+            quote = ""
+        index += 1
+        while pending:
+            delimiter, strip_tabs = pending.pop(0)
+            while index < len(lines):
+                body = lines[index]
+                index += 1
+                if (body.lstrip("\t") if strip_tabs else body) == delimiter:
+                    break
+    return "\n".join(kept)
+
+
+def _tokenize(command: str) -> list[str] | None:
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|\n")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    try:
+        return list(lexer)
+    except ValueError:
+        return None
+
+
+def _command_tokens(command: str) -> list[str]:
+    """Tokenize a script, skipping only lines with malformed quoting."""
+    tokens = _tokenize(command)
+    if tokens is not None:
+        return tokens
+    tokens = []
+    for line in command.splitlines():
+        line_tokens = _tokenize(line)
+        if line_tokens:
+            tokens.extend([*line_tokens, "\n"])
+    return tokens
+
+
 def _command_modes(command: str, depth: int = 0) -> Iterator[str]:
     """Recognize direct invocations and the common shell and uv wrappers."""
     if not command or len(command) > _COMMAND_LIMIT or depth > 2:
         return
-    lexer = shlex.shlex(command.replace("\\\n", ""), posix=True, punctuation_chars=";&|\n")
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    try:
-        tokens = list(lexer)
-    except ValueError:
-        return
+    tokens = _command_tokens(_without_heredocs(command.replace("\\\n", "")))
     start = 0
     for index, token in enumerate([*tokens, ";"]):
         if token.strip("\n") in {"", ";", "&&", "||", "|", "&"}:
