@@ -132,6 +132,44 @@ def test_remap_existing_transcripts_preserves_model_and_pricing(tmp_path: Path) 
     assert len(skipped[0]["skipped"]) == 2
 
 
+@pytest.mark.parametrize(("overwrite", "skip_existing"), [(True, False), (False, True)])
+def test_remap_rejects_inputs_that_share_an_output_path(
+    tmp_path: Path, overwrite: bool, skip_existing: bool
+) -> None:
+    inputs = []
+    for directory, text in (("a", "First call"), ("b", "Second call")):
+        transcript = tmp_path / directory / "call.json"
+        transcript.parent.mkdir()
+        transcript.write_text(
+            json.dumps(
+                {
+                    "file": f"{directory}/call.webm",
+                    "segments": [{"speaker": "A", "start": 0.0, "end": 1.0, "text": text}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        inputs.append(transcript)
+    map_file = tmp_path / "map.json"
+    map_file.write_text(json.dumps({"A": "Alice"}), encoding="utf-8")
+    speaker_map = load_speaker_map(map_file)
+    out_dir = tmp_path / "out"
+
+    with pytest.raises(CliError) as exc_info:
+        remap_existing_transcripts(
+            inputs,
+            out_dir,
+            "json+txt",
+            speaker_map,
+            overwrite=overwrite,
+            skip_existing=skip_existing,
+            verbose=False,
+        )
+
+    assert "share output" in exc_info.value.message
+    assert not [path for path in out_dir.iterdir() if path.suffix in {".json", ".txt"}]
+
+
 def test_remap_duration_fallback_uses_max_segment_end(tmp_path: Path) -> None:
     transcript = tmp_path / "call.json"
     transcript.write_text(

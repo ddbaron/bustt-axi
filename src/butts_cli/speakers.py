@@ -9,7 +9,7 @@ from typing import Any
 
 from .backend import parse_segments
 from .models import PROG, Segment, SpeakerMap, SpeakerWindow, failure
-from .output import format_snippet
+from .output import redact
 
 
 def _normalize_speaker_mapping(data: Any, context: str) -> dict[str, str]:
@@ -229,7 +229,9 @@ def read_transcript_json(path: Path) -> dict[str, Any]:
     return data
 
 
-def inspect_transcript_speakers(inputs: Sequence[Path]) -> list[dict[str, Any]]:
+def inspect_transcript_speakers(
+    inputs: Sequence[Path], *, full: bool = False, secrets: tuple[str, ...] = ()
+) -> list[dict[str, Any]]:
     """Summarize speaker labels by chunk for existing JSON transcripts."""
 
     inspections: list[dict[str, Any]] = []
@@ -241,12 +243,13 @@ def inspect_transcript_speakers(inputs: Sequence[Path]) -> list[dict[str, Any]]:
             continue
 
         grouped: dict[str, dict[str, list[str]]] = {}
-        for segment in segments:
+        for segment, raw_segment in zip(segments, data["segments"], strict=True):
             chunk_key = (
                 str(segment.chunk_index) if segment.chunk_index is not None else "unassigned"
             )
             speaker_key = segment.raw_speaker or segment.speaker
-            grouped.setdefault(chunk_key, {}).setdefault(speaker_key, []).append(segment.text)
+            text = raw_segment.get("text") or ""
+            grouped.setdefault(chunk_key, {}).setdefault(speaker_key, []).append(text)
 
         def chunk_sort_key(chunk_key: str) -> tuple[int, str]:
             if chunk_key == "unassigned":
@@ -258,16 +261,19 @@ def inspect_transcript_speakers(inputs: Sequence[Path]) -> list[dict[str, Any]]:
             speakers = grouped[chunk_key]
             speaker_rows: list[dict[str, Any]] = []
             for speaker in sorted(speakers):
-                snippets = [
-                    snippet for text in speakers[speaker][:3] if (snippet := format_snippet(text))
-                ]
-                speaker_rows.append(
-                    {
-                        "speaker": speaker,
-                        "segments": len(speakers[speaker]),
-                        "examples": " | ".join(snippets) if snippets else "(no text)",
-                    }
-                )
+                texts = [text for text in speakers[speaker] if text.strip()]
+                examples = "\n".join(texts)
+                safe_examples = str(redact(examples, secrets))
+                row = {
+                    "speaker": speaker,
+                    "segments": len(speakers[speaker]),
+                    "examples": safe_examples if full else " ".join(safe_examples.split()),
+                }
+                if not full and len(row["examples"]) > 500:
+                    row["examples"] = row["examples"][:500].rstrip() + "…"
+                    row["original_chars"] = len(examples)
+                row["examples"] = row["examples"] or "(no text)"
+                speaker_rows.append(row)
             chunk_summaries.append({"chunk": chunk_key, "speakers": speaker_rows})
 
         inspections.append(

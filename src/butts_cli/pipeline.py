@@ -11,7 +11,7 @@ from .axi import transcribe_summary_document
 from .backend import create_backend, transcribe_chunk_cached
 from .cache import cache_options
 from .media import prepare_chunks
-from .models import BackendConfig, ChunkTranscript, SpeakerMap
+from .models import BackendConfig, ChunkTranscript, SpeakerMap, failure
 from .output import format_elapsed, log_verbose
 from .speakers import apply_speaker_map_to_segments, has_speaker_map_entries
 from .transcript import (
@@ -20,6 +20,7 @@ from .transcript import (
     detect_language,
     ensure_output_dir,
     merge_chunk_segments,
+    plan_output_writes,
     write_json_output,
     write_txt_output,
 )
@@ -60,10 +61,27 @@ def run_transcription(
         f"max-chunk-seconds={backend_cfg.max_chunk_seconds:g}).",
     )
 
+    formats = output_format.split("+")
+    skipped_outputs = plan_output_writes(
+        inputs,
+        out_dir,
+        formats,
+        overwrite=overwrite,
+        skip_existing=skip_existing,
+        verbose=verbose,
+    )
+
+    pending = [path for path, skipped in skipped_outputs.items() if len(skipped) < len(formats)]
+    if pending and backend_cfg.require_api_key and not backend_cfg.api_key:
+        raise failure(
+            "OPENAI_API_KEY environment variable must be set for the OpenAI backend.",
+            "Export OPENAI_API_KEY=..., pass --api-key, or use `--backend local`.",
+        )
+
     backend = create_backend(backend_cfg)
     transcription_results: dict[Path, list[ChunkTranscript]] = {}
 
-    for file_path in inputs:
+    for file_path in pending:
         file_started_at = time.perf_counter()
         plan = prepare_chunks(
             file_path,
@@ -116,15 +134,23 @@ def run_transcription(
         finally:
             plan.cleanup()
 
-    formats = {"json"}
-    if output_format == "txt":
-        formats = {"txt"}
-    elif output_format == "json+txt":
-        formats = {"json", "txt"}
-
     file_summaries: list[dict[str, Any]] = []
     total_duration_seconds = 0.0
-    for file_path, chunks in transcription_results.items():
+    for file_path, skipped in skipped_outputs.items():
+        if file_path not in transcription_results:
+            file_summaries.append(
+                {
+                    "input": str(file_path),
+                    "written": [],
+                    "skipped": skipped,
+                    "segments": None,
+                    "speakers": None,
+                    "duration_seconds": None,
+                    "chunks": None,
+                }
+            )
+            continue
+        chunks = transcription_results[file_path]
         merged_segments = merge_chunk_segments(chunks)
         if apply_speaker_map and speaker_map is not None and has_speaker_map_entries(speaker_map):
             merged_segments = apply_speaker_map_to_segments(merged_segments, speaker_map)
@@ -135,9 +161,7 @@ def run_transcription(
 
         outputs = build_output_paths(out_dir, file_path)
         written: list[str] = []
-        skipped: list[str] = []
-
-        if "json" in formats:
+        if "json" in formats and str(outputs["json"]) not in skipped:
             if check_overwrite(outputs["json"], overwrite, skip_existing, verbose):
                 write_json_output(
                     outputs["json"],
@@ -155,7 +179,7 @@ def run_transcription(
             else:
                 skipped.append(str(outputs["json"]))
 
-        if "txt" in formats:
+        if "txt" in formats and str(outputs["txt"]) not in skipped:
             if check_overwrite(outputs["txt"], overwrite, skip_existing, verbose):
                 write_txt_output(outputs["txt"], merged_segments)
                 written.append(str(outputs["txt"]))

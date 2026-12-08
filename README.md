@@ -74,8 +74,51 @@ Optional `~/.config/bustt-axi/config.json` (or `--config <path>` / `BUTTS_CONFIG
 
 Environment overrides: `BUTTS_BACKEND`, `BUTTS_BASE_URL` (or `OPENAI_API_BASE`), `BUTTS_MODEL`, `BUTTS_API_KEY` (explicit key for any endpoint), `OPENAI_API_KEY` (OpenAI endpoints only), `BUTTS_DIARIZE`, `BUTTS_MAX_CHUNK_MB`, `BUTTS_MAX_CHUNK_SECONDS`, `BUTTS_CONFIG`.
 
-## Agent Discovery (Skill)
-`bustt-axi` is an on-demand transcription tool and does not install ambient session hooks. An installable Agent Skill is provided at `.agents/skills/bustt-axi/SKILL.md` for on-demand discovery in Claude Code, Codex, Pi, and agy.
+## AXI output
+
+Bare `bustt-axi` shows backend status and five recent JSON or TXT transcript
+files from `./transcripts`. Use `bustt-axi --full` for the complete list.
+Transcription and remapping emit per-input rows with `input`, `written`,
+`skipped`, and `segments`, plus aggregate counts. Use `--fields speakers`
+for either operation, or `--fields speakers,duration_seconds,chunks` for
+transcription. A wholly skipped input has a null segment count because it was
+not processed. Pass `--skip-existing` to reuse existing outputs without calling
+the backend for a wholly skipped input, or `--overwrite` to replace them.
+
+Speaker inspection previews up to 500 characters per speaker per chunk and
+reports the original character count when clipped. Use `--inspect-speakers
+--full` to see complete text. Transcript files retain their JSON or TXT schema.
+Errors include `error`, `exit_code`, and `help[]`. Each command has `--help`
+with examples. Use `-v`, `-V`, or `--version` alone for a bare version string.
+
+## Agent discovery
+
+From the workspace where you want ambient transcript context, opt in for your
+agent:
+
+```bash
+bustt-axi setup hooks --agent claude
+bustt-axi setup hooks --agent codex
+bustt-axi setup hooks --agent opencode
+```
+
+Each command manages one local integration in `.claude/settings.json`,
+`.codex/hooks.json`, or `.opencode/plugins/bustt-axi.js` (OpenCode 1.x).
+Use `--dry-run` to preview, `--status` to inspect, and `--uninstall` to remove
+it. Rerun setup after moving the executable to repair its path. In Codex, trust
+the project and approve the hook in `/hooks`. If hooks are disabled, set
+`hooks = true` under `[features]` in Codex configuration.
+
+The integration reads the local home view and lists workspace transcript
+metadata. Transcript text remains in its output files, and those files become
+visible in the home view as soon as the CLI writes them. There is no need to
+capture agent conversation logs at session end.
+
+For on-demand discovery, install the bundled Agent Skill instead:
+
+```bash
+npx skills add ddbaron/bustt-axi --skill bustt-axi
+```
 
 ## Speaker Maps and Remapping
 Flat speaker maps map raw labels to display names:
@@ -113,6 +156,7 @@ uv run bustt-axi transcripts/meeting.json \
 uv sync
 uv run ruff check src tests scripts
 python3 scripts/check_file_size.py
+uv run python scripts/generate_skill.py --check
 uv run pytest
 uv build
 ```
@@ -120,6 +164,7 @@ uv build
 ## Project Structure
 - `src/butts_cli/cli.py` – CLI parsing, fast `--version` path, AXI dispatch and error handling.
 - `src/butts_cli/axi.py` – AXI home, help, doctor, and result summary documents.
+- `src/butts_cli/hooks.py` – Opt-in workspace session hooks for Claude, Codex, and OpenCode.
 - `src/butts_cli/backend.py` – Pluggable `TranscriptionBackend` and OpenAI-compatible HTTP client.
 - `src/butts_cli/config.py` – Backend configuration resolution (flags, env, config file).
 - `src/butts_cli/media.py` – FFmpeg/ffprobe probing, mono Opus preprocessing, and chunking.
@@ -130,6 +175,7 @@ uv build
 - `src/butts_cli/output.py` – TOON output boundary, secret redaction, stderr logging.
 - `src/butts_cli/models.py` – Dataclasses, constants, and `CliError`/`ExitCode`.
 - `scripts/check_file_size.py` – Source line-count guard (warn > 500, error >= 1000).
+- `scripts/generate_skill.py` – Generates and checks the committed agent skill against the home view help.
 - `tests/` – Offline pytest suite.
 
 ## License

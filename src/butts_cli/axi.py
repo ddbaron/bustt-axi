@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import sys
 from collections.abc import Sequence
@@ -21,11 +22,22 @@ from .models import (
     BackendConfig,
 )
 
+HOME_HELP = [
+    f"{PROG} <file.webm> --out transcripts --format json+txt",
+    f"{PROG} <transcript.json> --inspect-speakers",
+    f"{PROG} doctor",
+]
+DEFAULT_SUMMARY_FIELDS = ("input", "written", "skipped", "segments")
+REMAP_FIELDS = ("speakers",)
+TRANSCRIBE_FIELDS = (*REMAP_FIELDS, "duration_seconds", "chunks")
+
 
 def executable_path() -> str:
-    """Return the current executable path with the home directory collapsed to ~."""
+    """Return a runnable command for this CLI with the home directory collapsed to ~."""
 
     path = os.path.abspath(sys.argv[0])
+    if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+        return f"{shlex.quote(sys.executable)} -m butts_cli.cli"
     home = os.path.expanduser("~").rstrip(os.sep)
     if home:
         if path == home:
@@ -35,12 +47,12 @@ def executable_path() -> str:
     return path
 
 
-def _recent_transcripts(cwd: Path, limit: int = 5) -> tuple[int, list[dict[str, Any]]]:
+def _recent_transcripts(cwd: Path, limit: int | None = 5) -> tuple[int, list[dict[str, Any]]]:
     transcripts_dir = cwd / "transcripts"
     if not transcripts_dir.is_dir():
         return 0, []
     files = sorted(
-        (p for p in transcripts_dir.glob("*.json") if p.is_file()),
+        (p for p in transcripts_dir.iterdir() if p.suffix in {".json", ".txt"} and p.is_file()),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
@@ -48,6 +60,7 @@ def _recent_transcripts(cwd: Path, limit: int = 5) -> tuple[int, list[dict[str, 
     rows = [
         {
             "file": str(p.relative_to(cwd)),
+            "format": p.suffix[1:],
             "size_kb": round(p.stat().st_size / 1024, 1),
         }
         for p in files[:limit]
@@ -65,7 +78,9 @@ def _credential_summary(backend: BackendConfig) -> str:
     return "API key missing; export OPENAI_API_KEY=..., pass --api-key, or use --backend local."
 
 
-def home_document(backend: BackendConfig, cwd: Path | None = None) -> dict[str, object]:
+def home_document(
+    backend: BackendConfig, cwd: Path | None = None, *, full: bool = False
+) -> dict[str, object]:
     """Content-first AXI home view for bare `bustt-axi` invocation."""
 
     root = Path.cwd() if cwd is None else cwd
@@ -83,24 +98,17 @@ def home_document(backend: BackendConfig, cwd: Path | None = None) -> dict[str, 
         "credential": _credential_summary(backend),
     }
 
-    total, recent = _recent_transcripts(root)
+    total, recent = _recent_transcripts(root, None if full else 5)
     if total == 0:
-        doc["transcripts"] = "0 JSON transcripts found in ./transcripts"
+        doc["transcripts"] = "0 JSON or TXT transcripts found in ./transcripts"
     else:
         doc["transcripts_count"] = f"{len(recent)} of {total} total in ./transcripts"
         doc["transcripts"] = recent
 
-    help_lines = [
-        (
-            f"{PROG} <file.webm> --out transcripts --format json+txt "
-            "-- transcribe with default backend"
-        ),
-        f"{PROG} <file.webm> --backend local --out transcripts -- transcribe with local STT",
-        f"{PROG} <transcript.json> --inspect-speakers -- inspect speaker labels by chunk",
-        f"{PROG} doctor -- check backend, credentials, and ffmpeg availability",
-        f"{PROG} --help -- show all flags, defaults, and config options",
-    ]
-    doc["help"] = help_lines
+    if len(recent) < total:
+        doc["help"] = [*HOME_HELP, f"{PROG} --full -- show all {total} transcript files"]
+    else:
+        doc["help"] = HOME_HELP
     return doc
 
 
@@ -108,7 +116,7 @@ def help_document() -> dict[str, object]:
     """Concise AXI reference document for `bustt-axi --help`."""
 
     return {
-        "usage": f"{PROG} [options] <inputs...> | {PROG} doctor",
+        "usage": f"{PROG} [options] <inputs...> | {PROG} doctor | {PROG} setup hooks",
         "description": (
             "Transcribe audio/video files into JSON and/or TXT using OpenAI "
             "diarization or a configurable local OpenAI-compatible STT endpoint."
@@ -121,6 +129,7 @@ def help_document() -> dict[str, object]:
                 f"{PROG} <transcript.json...> --remap-only --speaker-map <map.json> -- "
                 "re-label speakers without an API call"
             ),
+            f"{PROG} setup hooks -- manage opt-in workspace session integrations",
             f"{PROG} doctor -- verify local backend config, credentials, and ffmpeg",
         ],
         "flags": [
@@ -135,27 +144,31 @@ def help_document() -> dict[str, object]:
                 f"--model MODEL: transcription model (openai: {DEFAULT_TRANSCRIPTION_MODEL}; "
                 f"local: {LOCAL_DEFAULT_MODEL})"
             ),
-            "--api-key KEY: optional API key override (never printed to stdout)",
+            "--api-key KEY (alias --api-k): optional API key override",
             "--diarize / --no-diarize: request diarized_json vs verbose_json",
-            "--config PATH: JSON config file (default: ~/.config/bustt-axi/config.json; "
-            "falls back to ~/.config/butts/config.json if absent)",
-            "--chunking {auto,none}: automatic chunking (default: auto)",
+            "--config PATH (alias --conf): JSON config file "
+            "(default: ~/.config/bustt-axi/config.json; fallback: ~/.config/butts/config.json)",
+            "--chunking {auto,none} (alias --chunk): automatic chunking (default: auto)",
             (
                 f"--max-chunk-mb N: max chunk size in MiB (openai: {DEFAULT_MAX_CHUNK_MB}; "
                 f"local: {LOCAL_DEFAULT_MAX_CHUNK_MB})"
             ),
             (
-                "--max-chunk-seconds SEC: max chunk duration "
+                "--max-chunk-seconds SEC (alias --max-chunk-sec): max chunk duration "
                 f"(openai: {DEFAULT_MAX_CHUNK_SECONDS:g}; "
                 f"local: {LOCAL_DEFAULT_MAX_CHUNK_SECONDS:g})"
             ),
-            "--preprocess-audio {auto,always,never}: mono Opus audio extraction (default: auto)",
+            "--preprocess-audio {auto,always,never} (alias --preprocess): "
+            "mono Opus audio extraction (default: auto)",
             "--large-file-strategy {quality,fast,legacy}: chunking preset (default: quality)",
             "--speaker-map FILE: JSON speaker map (flat, global/chunks/windows)",
             "--apply-speaker-map: apply --speaker-map during transcription",
             "--remap-only: remap existing JSON transcripts without transcribing",
             "--inspect-speakers: summarize speaker labels in existing JSON transcripts",
             "--overwrite / --skip-existing: control existing output files",
+            "--fields LIST: add comma-separated summary fields "
+            "(speakers, duration_seconds, chunks; remap supports speakers)",
+            "--full: show every home transcript or all speaker example text",
             "--verbose: emit progress diagnostics to stderr",
             "-v, -V, --version: print version and exit",
             "-h, --help: show this help",
@@ -182,22 +195,24 @@ def help_document() -> dict[str, object]:
 
 
 def doctor_help_document() -> dict[str, object]:
-    """AXI help document for `bustt-axi doctor --help`."""
+    """AXI help document for the local diagnostics command."""
 
+    backend_flags = (
+        "--backend ",
+        "--base-url ",
+        "--model ",
+        "--api-key ",
+        "--diarize ",
+        "--config ",
+        "--max-chunk-",
+        "--large-file-strategy ",
+        "-h, ",
+    )
     return {
-        "command": "doctor -- report backend config, credential status, and ffmpeg availability",
-        "usage": (
-            f"{PROG} doctor [--backend openai|local] [--base-url URL] "
-            "[--model MODEL] [--config PATH]"
-        ),
-        "description": (
-            "Inspect effective backend settings, API key presence, config path, and "
-            "ffmpeg/ffprobe availability without making any network requests."
-        ),
-        "examples": [
-            f"{PROG} doctor",
-            f"{PROG} doctor --backend local",
-        ],
+        "usage": f"{PROG} doctor [backend flags]",
+        "description": "Check backend configuration, credentials, and media tooling offline.",
+        "flags": [flag for flag in help_document()["flags"] if flag.startswith(backend_flags)],
+        "examples": [f"{PROG} doctor", f"{PROG} doctor --backend local"],
     }
 
 
@@ -220,6 +235,10 @@ def doctor_document(backend: BackendConfig) -> dict[str, object]:
         "config_file": backend.config_path or "none",
         "ffmpeg": ffmpeg_path or "missing (install ffmpeg)",
         "ffprobe": ffprobe_path or "missing (install ffmpeg)",
+        "help": [
+            f"{PROG} <file.webm> --backend local --format json+txt",
+            f"{PROG} <file.webm> --format json+txt",
+        ],
     }
 
 
@@ -246,42 +265,64 @@ def transcribe_summary_document(
         "duration_seconds": round(total_duration_seconds, 2),
         "estimated_cost_usd": estimated_cost_usd,
     }
-    first_json = next(
-        (out for item in files for out in item.get("written", []) if out.endswith(".json")),
-        None,
-    )
-    if first_json and backend.diarize:
-        doc["help"] = [
-            f"{PROG} {first_json} --inspect-speakers",
-            f"{PROG} {first_json} --remap-only --speaker-map <map.json> --overwrite",
-        ]
     return doc
 
 
-def remap_summary_document(results: Sequence[dict[str, Any]]) -> dict[str, object]:
-    """Concise TOON summary emitted on stdout after --remap-only."""
+def summarize_outputs(
+    doc: dict[str, object], files: Sequence[dict[str, Any]], fields: Sequence[str]
+) -> dict[str, object]:
+    """Project output rows and include totals before dropping unrequested fields."""
 
-    return {
-        "status": "ok",
-        "mode": "remap",
-        "files": list(results),
-    }
+    doc["files"] = [
+        {field: item[field] for field in (*DEFAULT_SUMMARY_FIELDS, *fields)} for item in files
+    ]
+    doc["file_count"] = len(files)
+    doc["written_count"] = sum(len(item["written"]) for item in files)
+    doc["skipped_count"] = sum(len(item["skipped"]) for item in files)
+    doc["segment_count"] = sum(item["segments"] or 0 for item in files)
+    paths = (path for item in files for path in (*item["written"], *item["skipped"]))
+    first_json = next((path for path in paths if path.endswith(".json")), None)
+    if first_json:
+        doc["help"] = [f"{PROG} --inspect-speakers -- {shlex.quote(first_json)}"]
+    else:
+        doc["help"] = HOME_HELP
+    return doc
 
 
-def inspect_speakers_document(inspections: Sequence[dict[str, Any]]) -> dict[str, object]:
-    """Structured TOON output for --inspect-speakers."""
+def inspect_speakers_document(
+    inspections: Sequence[dict[str, Any]], *, full: bool
+) -> dict[str, object]:
+    """Report totals, explicit empty transcripts, and relevant next commands."""
 
     doc: dict[str, object] = {
         "mode": "inspect-speakers",
-        "files": list(inspections),
+        "file_count": len(inspections),
+        "segment_count": sum(item["segments"] for item in inspections),
+        "chunk_count": sum(len(item["chunks"]) for item in inspections),
+        "speaker_group_count": sum(
+            len(chunk["speakers"]) for item in inspections for chunk in item["chunks"]
+        ),
+        "files": [
+            item if item["segments"] else {**item, "chunks": "0 speaker segments found"}
+            for item in inspections
+        ],
     }
-    if inspections:
-        first_file = inspections[0]["file"]
-        if any(item.get("segments", 0) > 0 for item in inspections):
-            doc["help"] = [
-                (
-                    f"{PROG} {first_file} --remap-only --speaker-map <map.json> "
-                    "--format json+txt --overwrite"
-                )
-            ]
+    help_lines = []
+    for item in inspections:
+        if item["segments"]:
+            path = shlex.quote(item["file"])
+            help_lines.append(
+                f"{PROG} --remap-only --speaker-map <map.json> "
+                f"--out transcripts/remapped --format json+txt -- {path}"
+            )
+            break
+    if not full and any(
+        row.get("original_chars") is not None
+        for item in inspections
+        for chunk in item["chunks"]
+        for row in chunk["speakers"]
+    ):
+        paths = shlex.join([item["file"] for item in inspections])
+        help_lines.append(f"{PROG} --inspect-speakers --full -- {paths}")
+    doc["help"] = help_lines or HOME_HELP
     return doc
