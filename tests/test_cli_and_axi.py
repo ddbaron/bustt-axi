@@ -331,7 +331,12 @@ def test_command_flags_are_scoped(capsys: pytest.CaptureFixture[str]) -> None:
     assert "--format" in doc["error"]
     assert "--backend" in doc["help"][0]
     assert "--format" not in doc["help"][0]
-    for argv in (["doctor", "--help"], ["setup", "--help"], ["setup", "hooks", "--help"]):
+    for argv in (
+        ["doctor", "--help"],
+        ["setup", "--help"],
+        ["setup", "hooks", "--help"],
+        ["context", "--help"],
+    ):
         code, out, _ = run_cli(argv, capsys)
         assert code == 0
         assert len(toon_format.decode(out)["examples"]) >= 2

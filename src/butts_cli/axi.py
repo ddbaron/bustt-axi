@@ -210,6 +210,7 @@ def context_help_document() -> dict[str, object]:
         "operations": [
             "end: read hook JSON from stdin and record local command counts silently",
         ],
+        "examples": [f"{PROG} context", f"{PROG} context end"],
         "help": [f"{PROG} setup hooks --help", PROG],
     }
 
