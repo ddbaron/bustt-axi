@@ -226,7 +226,7 @@ def _mask_ansi_c(command: str) -> str:
             result.append("''")
             index = closing
             continue
-        if char in "'\"`":
+        if char in "'\"":
             quote = char
         result.append(char)
         index += 1
@@ -257,7 +257,8 @@ def command_modes(command: str, depth: int = 0) -> Iterator[str]:
         return
     start = 0
     for index, token in enumerate([*tokens, ";"]):
-        if token.strip("\n") in {"", ";", "&&", "||", "|", "&"}:
+        stripped = token.strip("\n")
+        if stripped in {";", "&&", "||", "|", "&"} or (token and not stripped):
             yield from _invocation_modes(tokens[start:index], depth)
             start = index + 1
 
@@ -364,7 +365,20 @@ def _literal_commands(source: str) -> Iterator[str]:
             continue
         char = source[index]
         if char in "\"'`":
-            _, index = _literal(source, index)
+            key, index = _literal(source, index)
+            if key != "cmd":
+                continue
+            while index < len(source) and source[index] in " \t\r\n":
+                index += 1
+            if index >= len(source) or source[index] != ":":
+                continue
+            index += 1
+            while index < len(source) and source[index] in " \t\r\n":
+                index += 1
+            if index < len(source) and source[index] in "\"'`":
+                command, index = _literal(source, index)
+                if command:
+                    yield command
             continue
         match = _CMD_LITERAL.match(source, index)
         if match is None:

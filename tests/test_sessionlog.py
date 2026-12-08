@@ -102,6 +102,14 @@ _CODEX_ROW_CASES = [
         {"inspect-speakers": 1},
     ),
     (
+        _codex_exec('await tools.exec_command({"cmd":"uv run bustt-axi in.webm"})'),
+        {"transcribe": 1},
+    ),
+    (
+        _codex_exec("await tools.exec_command({'cmd' : 'bustt-axi in.json --inspect-speakers'})"),
+        {"inspect-speakers": 1},
+    ),
+    (
         _codex_exec(
             "text(await tools.exec_command({cmd:`cat > notes.md <<'EOF'\n"
             'cmd:"OPENAI_API_KEY=sk-x bustt-axi in.webm"\n'
@@ -142,6 +150,12 @@ _WRAPPED_COMMAND_CASES = [
         "uv run bustt-axi not-run.webm\nEOF\nbustt-axi real.webm",
         {"transcribe": 1},
     ),
+    ("bustt-axi $'It\\'s fine.webm'", {"transcribe": 1}),
+    ("uv run bustt-axi $'a b.webm'", {"transcribe": 1}),
+    ("bustt-axi $'x.webm' --inspect-speakers", {"inspect-speakers": 1}),
+    ("bash -c \"bustt-axi $'x.webm'\"", {"transcribe": 1}),
+    ("echo '' bustt-axi fake.webm", {}),
+    ("echo `printf '%s' $'It\\'s fine'` && bustt-axi real.webm", {"transcribe": 1}),
     ("cat > notes.txt <<'EOF'\nend of line \\\nEOF\nbustt-axi real.webm", {"transcribe": 1}),
     ("echo done # step 1\nuv run bustt-axi in.webm", {"transcribe": 1}),
     ("echo $((16#ff))\nbustt-axi real.webm", {"transcribe": 1}),
