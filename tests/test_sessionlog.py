@@ -212,13 +212,14 @@ def test_wrapped_invocations_are_captured(
         "echo done # step 1\nuv run bustt-axi in.webm",
         "echo $((16#ff))\nbustt-axi real.webm",
         "echo done # && uv run bustt-axi not-run.webm",
+        ('git commit -m "$(cat <<\'EOF\'\nbustt-axi fake.webm\nMention "quoted\nEOF\n)"'),
     ]
     capture_session(
         BytesIO(json.dumps({"session_id": "wrapped", "commands": commands}).encode()), tmp_path
     )
 
     assert main(["context"]) == 0
-    assert _counts(capsys) == {"transcribe": 11, "inspect-speakers": 1, "remap-only": 2}
+    assert _counts(capsys) == {"transcribe": 10, "inspect-speakers": 1, "remap-only": 2}
 
 
 def test_session_history_is_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

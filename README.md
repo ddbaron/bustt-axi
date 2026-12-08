@@ -76,8 +76,9 @@ Environment overrides: `BUTTS_BACKEND`, `BUTTS_BASE_URL` (or `OPENAI_API_BASE`),
 
 ## AXI output
 
-Bare `bustt-axi` shows backend status and five recent JSON or TXT transcript
-files from `./transcripts`. Use `bustt-axi --full` for the complete list.
+Bare `bustt-axi` shows backend status, five recent JSON or TXT transcript
+files from `./transcripts`, and up to five recent session summaries captured
+by the opt-in hooks. Use `bustt-axi --full` for the complete transcript list.
 Transcription and remapping emit per-input rows with `input`, `written`,
 `skipped`, and `segments`, plus aggregate counts. Use `--fields speakers`
 for either operation, or `--fields speakers,duration_seconds,chunks` for
@@ -117,11 +118,13 @@ Rerun setup to add capture to a workspace configured with an older version.
 
 Capture reads up to the last 4 MiB of the agent transcript locally and counts
 recognized shell invocations by operation (transcription, speaker inspection,
-or speaker remapping). The OpenCode plugin tracks up to 32 candidate commands
-per session for up to 16 sessions in memory. Capture makes no network calls.
-The local database stores only counts, timestamps, and hashed workspace and
-session identifiers. It keeps the latest 50 summaries across workspaces.
-Command arguments and transcript text are never stored in the database.
+or speaker remapping). Recognition is static and best effort; scripts whose
+quoting cannot be parsed are skipped rather than guessed. The OpenCode plugin
+tracks up to 32 candidate commands per session for up to 16 sessions in memory.
+Capture makes no network calls. The local database stores only counts,
+timestamps, and hashed workspace and session identifiers. It keeps the latest
+50 summaries across workspaces. Command arguments and transcript text are never
+stored in the database.
 
 Use `bustt-axi context` to view recent summaries for the current workspace.
 Uninstall stops capture. To clear saved history across all workspaces, delete
@@ -179,6 +182,7 @@ uv build
 - `src/butts_cli/cli.py` – CLI parsing, fast `--version` path, AXI dispatch and error handling.
 - `src/butts_cli/axi.py` – AXI home, help, doctor, and result summary documents.
 - `src/butts_cli/hooks.py` – Opt-in workspace session hooks for Claude, Codex, and OpenCode.
+- `src/butts_cli/sessionlog.py` – Local session-end capture and workspace-scoped summaries.
 - `src/butts_cli/backend.py` – Pluggable `TranscriptionBackend` and OpenAI-compatible HTTP client.
 - `src/butts_cli/config.py` – Backend configuration resolution (flags, env, config file).
 - `src/butts_cli/media.py` – FFmpeg/ffprobe probing, mono Opus preprocessing, and chunking.

@@ -217,25 +217,14 @@ def _tokenize(command: str) -> list[str] | None:
         return None
 
 
-def _command_tokens(command: str) -> list[str]:
-    """Tokenize a script, skipping only lines with malformed quoting."""
-    tokens = _tokenize(command)
-    if tokens is not None:
-        return tokens
-    tokens = []
-    for line in command.splitlines():
-        line_tokens = _tokenize(line)
-        if line_tokens:
-            tokens.extend([*line_tokens, "\n"])
-    return tokens
-
-
 def _command_modes(command: str, depth: int = 0) -> Iterator[str]:
     """Recognize direct invocations and the common shell and uv wrappers."""
     if not command or len(command) > _COMMAND_LIMIT or depth > 2:
         return
     command = _without_comments(_without_heredocs(command))
-    tokens = _command_tokens(command.replace("\\\n", ""))
+    tokens = _tokenize(command.replace("\\\n", ""))
+    if tokens is None:
+        return
     start = 0
     for index, token in enumerate([*tokens, ";"]):
         if token.strip("\n") in {"", ";", "&&", "||", "|", "&"}:
