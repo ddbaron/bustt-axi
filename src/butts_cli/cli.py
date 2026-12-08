@@ -257,7 +257,7 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
         return
 
     if command == "context":
-        from .sessionlog import capture_session, recent_sessions
+        from .sessionlog import capture_session, session_history_fields
 
         if wants_help:
             output.write_document(axi.context_help_document(), secrets=secrets)
@@ -265,8 +265,8 @@ def _execute(raw_argv: Sequence[str], secrets: tuple[str, ...]) -> None:
             if not sys.stdin.isatty():
                 capture_session(sys.stdin.buffer, Path.cwd())
         else:
-            sessions = recent_sessions(Path.cwd())
-            doc = {"recent_sessions": sessions, "help": [f"{PROG} context --help", PROG]}
+            doc = session_history_fields(Path.cwd())
+            doc["help"] = [f"{PROG} context --help", PROG]
             output.write_document(doc, secrets=secrets)
         return
 

@@ -25,6 +25,49 @@ def _isolated_user_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     isolate_user_environment(tmp_path, monkeypatch)
 
 
+@pytest.mark.parametrize("argv", [[], ["context"]])
+@pytest.mark.parametrize("history", ["missing", "present", "corrupt", "directory"])
+def test_session_history_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    history: str,
+) -> None:
+    from butts_cli.sessionlog import capture_session
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    database = tmp_path / "state/bustt-axi/sessions.sqlite3"
+    if history == "present":
+        capture_session(
+            BytesIO(b'{"session_id":"test","commands":["bustt-axi input.webm"]}'), tmp_path
+        )
+    elif history == "corrupt":
+        database.parent.mkdir(parents=True)
+        database.write_text("private log contents", encoding="utf-8")
+    elif history == "directory":
+        database.mkdir(parents=True)
+
+    assert main(argv) == 0
+    stdout, stderr = capsys.readouterr()
+    assert stderr == ""
+    doc = toon_format.decode(stdout)
+    if history == "missing":
+        assert doc["recent_sessions"] == 0
+        assert "recent_sessions_warning" not in doc
+        assert not database.parent.exists()
+    elif history == "present":
+        assert len(doc["recent_sessions"]) == 1
+        assert doc["recent_sessions"][0]["transcribe"] == 1
+        assert "recent_sessions_warning" not in doc
+    else:
+        assert doc["recent_sessions_warning"] == "Session history could not be read."
+        assert "recent_sessions" not in doc
+        assert "private log contents" not in stdout
+        assert str(database) not in stdout
+
+
 def _capture(command: str, payload: dict, cwd: Path) -> None:
     result = subprocess.run(
         command, shell=True, input=json.dumps(payload), cwd=cwd, capture_output=True, text=True
@@ -285,7 +328,7 @@ def test_session_end_hook_surfaces_only_workspace_counts(
     workspace.mkdir()
     monkeypatch.chdir(workspace)
     assert main(["context"]) == 0
-    assert toon_format.decode(capsys.readouterr().out)["recent_sessions"] == []
+    assert toon_format.decode(capsys.readouterr().out)["recent_sessions"] == 0
     monkeypatch.chdir(tmp_path)
     assert main([*setup, "--uninstall"]) == 0
     assert json.loads(settings.read_text(encoding="utf-8"))["hooks"] == {"SessionEnd": [other_end]}
@@ -404,7 +447,7 @@ await hooks["tool.execute.after"]({
 await hooks.event({ event: { type: "session.idle", properties: { sessionID: "two" } } })
 const before = { system: [] }
 await hooks["experimental.chat.system.transform"]({}, before)
-if (before.system[0].includes("recent_sessions")) throw Error("Captured the wrong session")
+if (!before.system[0].includes("recent_sessions: 0")) throw Error("Captured the wrong session")
 await hooks.event({ event: { type: "session.idle", properties: { sessionID: "one" } } })
 await hooks.event({ event: { type: "session.deleted", properties: { info: { id: "one" } } } })
 const after = { system: [] }

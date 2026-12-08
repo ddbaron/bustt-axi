@@ -130,20 +130,30 @@ def capture_session(stream: BinaryIO, cwd: Path) -> None:
 
 def recent_sessions(cwd: Path) -> list[dict[str, object]]:
     """Return bounded summaries for the current workspace without creating state."""
+    database = _database()
     try:
-        database = _database()
-        if not database.is_file():
-            return []
-        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
-            rows = db.execute(
-                "SELECT ended, counts FROM sessions WHERE workspace = ? "
-                "ORDER BY ended DESC, rowid DESC LIMIT ?",
-                (_key(str(cwd.resolve())), _RECENT_LIMIT),
-            )
-            return [
-                {"captured_at": ended, **{mode: counts.get(mode, 0) for mode in _MODES}}
-                for ended, value in rows
-                for counts in [_object(json.loads(value))]
-            ]
-    except (OSError, ValueError, sqlite3.Error):
+        mode = database.stat().st_mode
+    except FileNotFoundError:
         return []
+    if not stat.S_ISREG(mode):
+        raise OSError("Session history is not a regular file.")
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as db:
+        rows = db.execute(
+            "SELECT ended, counts FROM sessions WHERE workspace = ? "
+            "ORDER BY ended DESC, rowid DESC LIMIT ?",
+            (_key(str(cwd.resolve())), _RECENT_LIMIT),
+        )
+        return [
+            {"captured_at": ended, **{mode: counts.get(mode, 0) for mode in _MODES}}
+            for ended, value in rows
+            for counts in [_object(json.loads(value))]
+        ]
+
+
+def session_history_fields(cwd: Path) -> dict[str, object]:
+    """Render populated, empty, and unavailable history for the context views."""
+    try:
+        sessions = recent_sessions(cwd)
+    except (OSError, ValueError, sqlite3.Error):
+        return {"recent_sessions_warning": "Session history could not be read."}
+    return {"recent_sessions": sessions or 0}

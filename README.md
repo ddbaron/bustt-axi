@@ -128,6 +128,9 @@ and session identifiers. It keeps the latest 50 summaries across workspaces.
 Command arguments and transcript text are never stored in the database.
 
 Use `bustt-axi context` to view recent summaries for the current workspace.
+Both this command and the home view report `recent_sessions: 0` when there
+are no summaries. If the history cannot be read, they report
+`recent_sessions_warning` and still return successfully.
 Uninstall stops capture. To clear saved history across all workspaces, delete
 `$XDG_STATE_HOME/bustt-axi/sessions.sqlite3` (default location
 `~/.local/state/bustt-axi/sessions.sqlite3`).
