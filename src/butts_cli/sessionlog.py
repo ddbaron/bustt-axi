@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shlex
 import sqlite3
 import stat
@@ -24,7 +25,41 @@ _TRANSCRIPT_LIMIT = 4 * 1024 * 1024
 _COMMAND_LIMIT = 16 * 1024
 _MODES = ("transcribe", "inspect-speakers", "remap-only")
 _SHELLS = {"bash", "sh", "zsh", "dash"}
-_EXEC_TOOLS = {"exec_command", "functions.exec_command"}
+_SHELL_TOOLS = {"shell", "exec_command", "functions.exec_command"}
+_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_CMD_LITERAL = re.compile(r"(?<![\w$.])cmd\s*:\s*")
+_JS_ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+_ENV_VALUE_OPTIONS = {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"}
+_UV_VALUE_OPTIONS = {
+    "-p",
+    "--python",
+    "-w",
+    "--with",
+    "--with-editable",
+    "--with-requirements",
+    "--extra",
+    "--no-extra",
+    "--group",
+    "--no-group",
+    "--only-group",
+    "--package",
+    "--env-file",
+    "--directory",
+    "--project",
+    "--config-file",
+    "--index",
+    "--default-index",
+    "-i",
+    "--index-url",
+    "--extra-index-url",
+    "-f",
+    "--find-links",
+    "--python-platform",
+    "--color",
+    "-C",
+    "--config-setting",
+    "--cache-dir",
+}
 
 
 def _key(value: str) -> str:
@@ -45,7 +80,7 @@ def _command_modes(command: str, depth: int = 0) -> Iterator[str]:
     """Recognize direct invocations and the common shell and uv wrappers."""
     if not command or len(command) > _COMMAND_LIMIT or depth > 2:
         return
-    lexer = shlex.shlex(command, posix=False, punctuation_chars=";&|\n")
+    lexer = shlex.shlex(command.replace("\\\n", ""), posix=True, punctuation_chars=";&|\n")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     try:
@@ -59,25 +94,36 @@ def _command_modes(command: str, depth: int = 0) -> Iterator[str]:
             start = index + 1
 
 
-def _unquote(token: str) -> str:
-    if token[0] in {"'", '"'} and token[0] == token[-1]:
-        return token[1:-1]
-    return token
+def _without_options(tokens: list[str], values: set[str]) -> list[str]:
+    """Skip leading options, including separate values for value-taking options."""
+    tokens = list(tokens)
+    while tokens and tokens[0].startswith("-"):
+        option = tokens.pop(0)
+        if option == "--":
+            break
+        if option in values and tokens:
+            tokens.pop(0)
+    return tokens
 
 
 def _invocation_modes(tokens: list[str], depth: int) -> Iterator[str]:
+    while tokens and _ASSIGNMENT.match(tokens[0]):
+        tokens.pop(0)
+    if tokens and Path(tokens[0]).name == "env":
+        tokens = _without_options(tokens[1:], _ENV_VALUE_OPTIONS)
+        while tokens and _ASSIGNMENT.match(tokens[0]):
+            tokens.pop(0)
     if not tokens:
         return
-    tokens = [_unquote(token) for token in tokens]
     executable = Path(tokens[0]).name
     if executable in _SHELLS and len(tokens) >= 3:
         if tokens[1] in {"-c", "-lc", "-cl"}:
             yield from _command_modes(tokens[2], depth + 1)
         return
     if executable == "uv" and tokens[1:2] == ["run"]:
-        tokens = tokens[2:]
-    if executable == "uvx":
-        tokens = tokens[3:] if tokens[1:2] == ["--from"] else tokens[1:]
+        tokens = _without_options(tokens[2:], _UV_VALUE_OPTIONS)
+    elif executable == "uvx":
+        tokens = _without_options(tokens[1:], _UV_VALUE_OPTIONS | {"--from"})
     if not tokens or Path(tokens[0]).name != PROG:
         return
     args = tokens[1:]
@@ -96,6 +142,71 @@ def _invocation_modes(tokens: list[str], depth: int) -> Iterator[str]:
 
 def _object(value: object) -> dict:
     return value if isinstance(value, dict) else {}
+
+
+def _literal(source: str, start: int) -> str | None:
+    """Decode one static JavaScript string literal that starts at a quote."""
+    quote = source[start]
+    characters: list[str] = []
+    index = start + 1
+    while index < len(source):
+        char = source[index]
+        if char == quote:
+            return "".join(characters)
+        if len(characters) >= _COMMAND_LIMIT:
+            return None
+        if char == "\\" and index + 1 < len(source):
+            escaped = source[index + 1]
+            if escaped == "u" and index + 6 <= len(source):
+                try:
+                    characters.append(chr(int(source[index + 2 : index + 6], 16)))
+                except ValueError:
+                    return None
+                index += 6
+                continue
+            characters.append(_JS_ESCAPES.get(escaped, escaped))
+            index += 2
+            continue
+        if quote == "`" and char == "$" and source.startswith("${", index):
+            return None
+        characters.append(char)
+        index += 1
+    return None
+
+
+def _literal_commands(source: str) -> Iterator[str]:
+    """Yield static cmd string literals from a Codex exec program."""
+    for match in _CMD_LITERAL.finditer(source):
+        index = match.end()
+        if index < len(source) and source[index] in "\"'`":
+            command = _literal(source, index)
+            if command:
+                yield command
+
+
+def _tool_commands(tool: dict) -> Iterator[str]:
+    """Yield shell commands from one Codex tool row."""
+    name = tool.get("name")
+    if tool.get("type") == "custom_tool_call" and name == "exec":
+        source = tool.get("input")
+        if isinstance(source, str):
+            yield from _literal_commands(source)
+    if tool.get("type") == "function_call" and name in _SHELL_TOOLS:
+        arguments = tool.get("arguments")
+        if not isinstance(arguments, str):
+            return
+        try:
+            data = _object(json.loads(arguments))
+        except (ValueError, RecursionError):
+            return
+        command = data.get("command")
+        if command is None:
+            command = data.get("cmd")
+        if isinstance(command, str):
+            yield command
+        elif isinstance(command, list) and command:
+            if all(isinstance(item, str) for item in command):
+                yield shlex.join(command)
 
 
 def _transcript_commands(path: Path) -> Iterator[str]:
@@ -124,16 +235,7 @@ def _transcript_commands(path: Path) -> Iterator[str]:
                             if isinstance(command, str):
                                 yield command
             if row.get("type") == "response_item":
-                tool = _object(row.get("payload"))
-                if tool.get("type") == "function_call" and tool.get("name") in _EXEC_TOOLS:
-                    arguments = tool.get("arguments")
-                    command = (
-                        _object(json.loads(arguments)).get("cmd")
-                        if isinstance(arguments, str)
-                        else None
-                    )
-                    if isinstance(command, str):
-                        yield command
+                yield from _tool_commands(_object(row.get("payload")))
         except (ValueError, RecursionError, TypeError):
             continue
 

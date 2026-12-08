@@ -35,15 +35,36 @@ def _claude_call(command: str) -> dict:
     }
 
 
-def _codex_call(command: str) -> dict:
+def _codex_exec(expression: str) -> dict:
+    return {
+        "type": "response_item",
+        "payload": {"type": "custom_tool_call", "name": "exec", "input": expression},
+    }
+
+
+def _codex_function(name: str, arguments: dict) -> dict:
     return {
         "type": "response_item",
         "payload": {
             "type": "function_call",
-            "name": "exec_command",
-            "arguments": json.dumps({"cmd": command}),
+            "name": name,
+            "arguments": json.dumps(arguments),
         },
     }
+
+
+def _codex_call(command: str) -> dict:
+    escaped = command.replace("\\", "\\\\").replace('"', '\\"')
+    return _codex_exec(f'text(await tools.exec_command({{cmd:"{escaped}"}}))\n')
+
+
+_SESSION_FIELDS = {"transcribe", "inspect-speakers", "remap-only"}
+
+
+def _counts(capsys: pytest.CaptureFixture[str]) -> dict[str, int]:
+    sessions = toon_format.decode(capsys.readouterr().out)["recent_sessions"]
+    assert len(sessions) == 1
+    return {key: value for key, value in sessions[0].items() if key in _SESSION_FIELDS}
 
 
 @pytest.mark.parametrize(
@@ -117,6 +138,60 @@ def test_session_end_hook_surfaces_only_workspace_counts(
     monkeypatch.chdir(tmp_path)
     assert main([*setup, "--uninstall"]) == 0
     assert json.loads(settings.read_text(encoding="utf-8"))["hooks"] == {"SessionEnd": [other_end]}
+
+
+def test_codex_rollout_rows_are_captured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from butts_cli.sessionlog import capture_session
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    records = [
+        _codex_exec(
+            'const r=await tools.exec_command({cmd:"OPENAI_API_KEY=sk-x bustt-axi in.webm"});'
+        ),
+        _codex_exec("text(await tools.exec_command({cmd:`bustt-axi in.json --inspect-speakers`}))"),
+        _codex_exec("await tools.exec_command({cmd:`bustt-axi ${input} --remap-only`})"),
+        _codex_function("shell", {"command": ["bash", "-lc", "uv run --locked bustt-axi in.webm"]}),
+        _codex_function(
+            "shell", {"command": "env OPENAI_API_KEY=sk-x bustt-axi in.json --remap-only"}
+        ),
+        _codex_function(
+            "exec_command",
+            {"command": "uv run --python 3.11 bustt-axi in.json --inspect-speakers"},
+        ),
+    ]
+    transcript = tmp_path / "rollout.jsonl"
+    transcript.write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
+    payload = {"session_id": "codex", "transcript_path": str(transcript)}
+    capture_session(BytesIO(json.dumps(payload).encode()), tmp_path)
+
+    assert main(["context"]) == 0
+    assert _counts(capsys) == {"transcribe": 2, "inspect-speakers": 2, "remap-only": 1}
+
+
+def test_wrapped_invocations_are_captured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from butts_cli.sessionlog import capture_session
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    commands = [
+        "OPENAI_API_KEY=sk-x uv run bustt-axi in.webm",
+        "OPENAI_API_KEY='sk x' bustt-axi in.webm --inspect-speakers",
+        "env OPENAI_API_KEY=sk-x bustt-axi in.json --remap-only",
+        "env -u OPENAI_API_KEY uv run --python 3.11 bustt-axi in.webm",
+        "OPENAI_API_KEY=sk-your-key \\\nuv run bustt-axi in.webm",
+        "echo 'bustt-axi in.webm'",
+    ]
+    capture_session(
+        BytesIO(json.dumps({"session_id": "wrapped", "commands": commands}).encode()), tmp_path
+    )
+
+    assert main(["context"]) == 0
+    assert _counts(capsys) == {"transcribe": 3, "inspect-speakers": 1, "remap-only": 1}
 
 
 def test_session_history_is_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
