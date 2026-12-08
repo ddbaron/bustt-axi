@@ -161,6 +161,13 @@ def test_codex_rollout_rows_are_captured(
             "exec_command",
             {"command": "uv run --python 3.11 bustt-axi in.json --inspect-speakers"},
         ),
+        _codex_exec(
+            "text(await tools.exec_command({cmd:`cat > notes.md <<'EOF'\n"
+            'cmd:"OPENAI_API_KEY=sk-x bustt-axi in.webm"\n'
+            'cmd:"bustt-axi in.json --inspect-speakers"\n'
+            "EOF\n`}))\n"
+        ),
+        _codex_exec('// cmd:"bustt-axi fake.webm"\n'),
     ]
     transcript = tmp_path / "rollout.jsonl"
     transcript.write_text("\n".join(map(json.dumps, records)), encoding="utf-8")

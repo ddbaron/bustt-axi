@@ -293,42 +293,71 @@ def _object(value: object) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _literal(source: str, start: int) -> str | None:
-    """Decode one static JavaScript string literal that starts at a quote."""
+def _literal(source: str, start: int) -> tuple[str | None, int]:
+    """Decode one static JavaScript string literal and return its end offset."""
     quote = source[start]
     characters: list[str] = []
+    dynamic = False
     index = start + 1
     while index < len(source):
         char = source[index]
         if char == quote:
-            return "".join(characters)
-        if len(characters) >= _COMMAND_LIMIT:
-            return None
+            return (None if dynamic else "".join(characters)), index + 1
         if char == "\\" and index + 1 < len(source):
             escaped = source[index + 1]
             if escaped == "u" and index + 6 <= len(source):
                 try:
-                    characters.append(chr(int(source[index + 2 : index + 6], 16)))
+                    value = chr(int(source[index + 2 : index + 6], 16))
                 except ValueError:
-                    return None
+                    dynamic = True
+                else:
+                    if dynamic or len(characters) >= _COMMAND_LIMIT:
+                        dynamic = True
+                    else:
+                        characters.append(value)
                 index += 6
                 continue
-            characters.append(_JS_ESCAPES.get(escaped, escaped))
+            if dynamic or len(characters) >= _COMMAND_LIMIT:
+                dynamic = True
+            else:
+                characters.append(_JS_ESCAPES.get(escaped, escaped))
             index += 2
             continue
         if quote == "`" and char == "$" and source.startswith("${", index):
-            return None
-        characters.append(char)
+            dynamic = True
+            index += 2
+            continue
+        if dynamic or len(characters) >= _COMMAND_LIMIT:
+            dynamic = True
+        else:
+            characters.append(char)
         index += 1
-    return None
+    return None, len(source)
 
 
 def _literal_commands(source: str) -> Iterator[str]:
-    """Yield static cmd string literals from a Codex exec program."""
-    for match in _CMD_LITERAL.finditer(source):
+    """Yield top-level static cmd literals from a Codex exec program."""
+    index = 0
+    while index < len(source):
+        if source.startswith("//", index):
+            newline = source.find("\n", index + 2)
+            index = len(source) if newline < 0 else newline + 1
+            continue
+        if source.startswith("/*", index):
+            closing = source.find("*/", index + 2)
+            index = len(source) if closing < 0 else closing + 2
+            continue
+        char = source[index]
+        if char in "\"'`":
+            _, index = _literal(source, index)
+            continue
+        match = _CMD_LITERAL.match(source, index)
+        if match is None:
+            index += 1
+            continue
         index = match.end()
         if index < len(source) and source[index] in "\"'`":
-            command = _literal(source, index)
+            command, index = _literal(source, index)
             if command:
                 yield command
 
