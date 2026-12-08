@@ -111,6 +111,38 @@ _CODEX_ROW_CASES = [
     ),
     (
         _codex_exec(
+            'await tools.exec_command({yield_time_ms: 1000, cmd:"bustt-axi in.json --remap-only"})'
+        ),
+        {"remap-only": 1},
+    ),
+    (
+        _codex_exec(
+            'await tools.exec_command({cmd:"bustt-axi real.webm", '
+            'meta: {cmd:"bustt-axi fake.webm"}})'
+        ),
+        {"transcribe": 1},
+    ),
+    (
+        _codex_exec(
+            'const calls=[tools.exec_command({cmd:"bustt-axi a.webm"}), '
+            'tools.exec_command({cmd:"bustt-axi b.json --remap-only"})]'
+        ),
+        {"transcribe": 1, "remap-only": 1},
+    ),
+    (
+        _codex_exec('const payload = {cmd:"bustt-axi fake.webm"}; console.log(payload)'),
+        {},
+    ),
+    (
+        _codex_exec('console.log(JSON.stringify({cmd:"bustt-axi fake.webm"}))'),
+        {},
+    ),
+    (
+        _codex_exec('await tools.apply_patch({cmd:"bustt-axi fake.webm"})'),
+        {},
+    ),
+    (
+        _codex_exec(
             "text(await tools.exec_command({cmd:`cat > notes.md <<'EOF'\n"
             'cmd:"OPENAI_API_KEY=sk-x bustt-axi in.webm"\n'
             'cmd:"bustt-axi in.json --inspect-speakers"\n'

@@ -14,7 +14,7 @@ _COMMAND_LIMIT = 16 * 1024
 _SHELLS = {"bash", "sh", "zsh", "dash"}
 _SHELL_TOOLS = {"shell", "exec_command", "functions.exec_command"}
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-_CMD_LITERAL = re.compile(r"(?<![\w$.])cmd\s*:\s*")
+_EXEC_CALL = re.compile(r"(?<![\w$.])tools\.exec_command\b")
 _JS_ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
 _ENV_VALUE_OPTIONS = {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"}
 _UV_VALUE_OPTIONS = {
@@ -351,9 +351,25 @@ def _literal(source: str, start: int) -> tuple[str | None, int]:
     return None, len(source)
 
 
-def _literal_commands(source: str) -> Iterator[str]:
-    """Yield top-level static cmd literals from a Codex exec program."""
-    index = 0
+def _after_colon(source: str, index: int) -> tuple[str | None, int]:
+    """Parse a colon and static literal value, returning the value and end offset."""
+    while index < len(source) and source[index] in " \t\r\n":
+        index += 1
+    if index >= len(source) or source[index] != ":":
+        return None, index
+    index += 1
+    while index < len(source) and source[index] in " \t\r\n":
+        index += 1
+    if index < len(source) and source[index] in "\"'`":
+        return _literal(source, index)
+    return None, index
+
+
+def _command_argument(source: str, start: int) -> tuple[str | None, int]:
+    """Return the top-level static cmd value of one exec_command argument object."""
+    command = None
+    depth = 0
+    index = start + 1
     while index < len(source):
         if source.startswith("//", index):
             newline = source.find("\n", index + 2)
@@ -366,29 +382,69 @@ def _literal_commands(source: str) -> Iterator[str]:
         char = source[index]
         if char in "\"'`":
             key, index = _literal(source, index)
-            if key != "cmd":
-                continue
-            while index < len(source) and source[index] in " \t\r\n":
-                index += 1
-            if index >= len(source) or source[index] != ":":
-                continue
-            index += 1
-            while index < len(source) and source[index] in " \t\r\n":
-                index += 1
-            if index < len(source) and source[index] in "\"'`":
-                command, index = _literal(source, index)
-                if command:
-                    yield command
+            if depth == 0 and key == "cmd":
+                value, index = _after_colon(source, index)
+                if value:
+                    command = value
             continue
-        match = _CMD_LITERAL.match(source, index)
+        if char in "{([":
+            depth += 1
+            index += 1
+            continue
+        if char in "})]":
+            if depth == 0:
+                return command, index + 1
+            depth -= 1
+            index += 1
+            continue
+        if depth == 0 and (char.isalpha() or char in "_$"):
+            end = index + 1
+            while end < len(source) and (source[end].isalnum() or source[end] in "_$"):
+                end += 1
+            if source[index:end] == "cmd":
+                value, index = _after_colon(source, end)
+                if value:
+                    command = value
+                continue
+            index = end
+            continue
+        index += 1
+    return command, len(source)
+
+
+def _literal_commands(source: str) -> Iterator[str]:
+    """Yield static cmd literals from direct tools.exec_command calls."""
+    index = 0
+    while index < len(source):
+        if source.startswith("//", index):
+            newline = source.find("\n", index + 2)
+            index = len(source) if newline < 0 else newline + 1
+            continue
+        if source.startswith("/*", index):
+            closing = source.find("*/", index + 2)
+            index = len(source) if closing < 0 else closing + 2
+            continue
+        char = source[index]
+        if char in "\"'`":
+            _, index = _literal(source, index)
+            continue
+        match = _EXEC_CALL.match(source, index)
         if match is None:
             index += 1
             continue
         index = match.end()
-        if index < len(source) and source[index] in "\"'`":
-            command, index = _literal(source, index)
-            if command:
-                yield command
+        while index < len(source) and source[index] in " \t\r\n":
+            index += 1
+        if index >= len(source) or source[index] != "(":
+            continue
+        index += 1
+        while index < len(source) and source[index] in " \t\r\n":
+            index += 1
+        if index >= len(source) or source[index] != "{":
+            continue
+        command, index = _command_argument(source, index)
+        if command:
+            yield command
 
 
 def tool_commands(tool: dict) -> Iterator[str]:
