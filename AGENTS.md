@@ -19,7 +19,7 @@ This document orients any agentic contributor who touches this repo. It captures
   uv sync
   ```
 - **Activation (if needed):** `source .venv/bin/activate`. Prefer `uv run …` for one-off commands.
-- **Core runtime deps:** `requests>=2.32.3` and `toon-format>=1.2,<2`, plus **system-level ffmpeg/ffprobe** for audio preprocessing and chunking.
+- **Core runtime deps:** `requests>=2.33.0`, its security floors pinned directly (`certifi>=2026.10.18`, `idna>=3.15`, `urllib3>=2.8.0`), and `toon-format>=1.2,<2`, plus **system-level ffmpeg/ffprobe** for audio preprocessing and chunking.
 - **Secrets:** `OPENAI_API_KEY` is required for the default OpenAI backend and is never sent to non-OpenAI endpoints. Local/custom endpoints accept an explicit `--api-key` or `BUTTS_API_KEY`; the local preset defaults to `http://127.0.0.1:8080/v1` and is overridable with `--base-url`, `BUTTS_BASE_URL`/`OPENAI_API_BASE`, or config.
 
 ## 3. BUILD / LINT / TEST COMMANDS
