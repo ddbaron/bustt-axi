@@ -20,6 +20,14 @@
 ## Quick Start
 The package and command were renamed from `butts` to `bustt-axi`.
 
+Install from PyPI:
+
+```bash
+uv tool install bustt-axi
+```
+
+Or work from a source checkout:
+
 ```bash
 git clone https://github.com/ddbaron/bustt-axi.git
 cd bustt-axi
