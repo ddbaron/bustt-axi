@@ -1,6 +1,6 @@
 # bustt-axi – Diarized & Local Transcription CLI
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/bustt-axi)](https://pypi.org/project/bustt-axi/) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 `bustt-axi` is an agent-friendly (AXI) Python CLI that transcribes `.webm`, `.mp4`, `.mp3`, `.m4a`, and `.wav` recordings into structured JSON and/or TXT transcripts. It defaults to OpenAI's `gpt-4o-transcribe-diarize` for speaker-labeled transcripts and supports configurable local OpenAI-compatible STT endpoints (such as self-hosted Parakeet on Tailscale) at zero API cost.
 
@@ -20,7 +20,7 @@
 ## Quick Start
 The package and command were renamed from `butts` to `bustt-axi`.
 
-Install from PyPI:
+Install from [PyPI](https://pypi.org/project/bustt-axi/):
 
 ```bash
 uv tool install bustt-axi
